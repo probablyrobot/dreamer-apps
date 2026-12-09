@@ -1,9 +1,10 @@
 #!/bin/sh
-# Install these apps into Dreamer: all of them, or the ones named.
+# Install these apps into Dreamer: the ones you choose, or the ones named.
 #
-#   sh install.sh               every app
+#   sh install.sh               Dreamer offers each app, and you choose
+#   sh install.sh --all         every app
 #   sh install.sh fx fx-news    only these
-#   sh install.sh --yes         without being asked (where there is no terminal)
+#   sh install.sh --all --yes   every app, without being asked (where there is no terminal)
 #
 # Piped from the web it does the same:
 #   curl -fsSL https://raw.githubusercontent.com/probablyrobot/dreamer-apps/main/install.sh | sh -s -- fx
@@ -11,7 +12,8 @@
 #
 # Needs Dreamer 0.19 or later, which installs apps from a git repository.
 # Dreamer lists what each app asks for and what it runs, and asks before
-# it installs anything.
+# it installs anything. Installing places nothing: where an app shows is
+# yours to decide afterwards.
 set -eu
 
 # The address this repository is fetched from; DREAMER_APPS_REPO gives another
@@ -23,16 +25,15 @@ command -v dream >/dev/null 2>&1 || {
   exit 1
 }
 
-# Names become --app NAME; options (--yes) pass through. No name: every app.
-named=0
+# Names become --app NAME; options (--all, --yes) pass through. With no
+# name, Dreamer offers each app and you choose.
 for arg; do
   case $arg in
     -*) set -- "$@" "$arg" ;;
-    *) set -- "$@" --app "$arg"; named=1 ;;
+    *) set -- "$@" --app "$arg" ;;
   esac
   shift
 done
-[ "$named" -eq 1 ] || set -- --all "$@"
 
 # Dreamer asks its question on the terminal even when this script is piped in.
 if [ ! -t 0 ] && (: </dev/tty) 2>/dev/null; then

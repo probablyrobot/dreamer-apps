@@ -15,14 +15,27 @@ Each folder with an `app.toml` is one app.
 With Dreamer 0.19 or later, straight from the repository:
 
 ```sh
-dream app install https://github.com/probablyrobot/dreamer-apps --all       # every app
+dream app install https://github.com/probablyrobot/dreamer-apps             # choose, app by app
 dream app install https://github.com/probablyrobot/dreamer-apps --app fx    # one of them
-dream app update                                                                 # later: take what changed here
+dream app install https://github.com/probablyrobot/dreamer-apps --all       # every app
+dream app update                                                            # later: take what changed here
 ```
 
-Dreamer fetches with your own git and its credentials, and
-lists what each app asks for and what it runs, and asks before installing.
-`sh install.sh [NAME...]` does the same from a checkout.
+Dreamer fetches with your own git and its credentials. It lists what each
+app asks for and what it runs, and asks before installing; nothing here is
+installed unless you say so. `sh install.sh [NAME...]` does the same from a
+checkout.
+
+Installing only makes an app available. Nothing opens, and nothing is
+pinned: where an app shows is your choice.
+
+```sh
+dream app launch local.fx                # in a tab of its own
+dream app launch local.fx --beside %3    # beside a pane
+```
+
+To keep one at the side of every window, pin it in `dreamer.yaml`
+(`pinned:`), as the sidebar is meant to be.
 
 With an earlier Dreamer, clone the repository and install a folder:
 `dream app install fx`.
