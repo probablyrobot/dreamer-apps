@@ -6,7 +6,7 @@
 #   sh install.sh --yes         without being asked (where there is no terminal)
 #
 # Piped from the web it does the same:
-#   curl -fsSL https://raw.githubusercontent.com/probablyrobot/dreamer-demo-apps/main/install.sh | sh -s -- fx
+#   curl -fsSL https://raw.githubusercontent.com/probablyrobot/dreamer-apps/main/install.sh | sh -s -- fx
 # (while the repository is private, run it from a checkout instead)
 #
 # Needs Dreamer 0.19 or later, which installs apps from a git repository.
@@ -16,7 +16,7 @@ set -eu
 
 # The address this repository is fetched from; DREAMER_APPS_REPO gives another
 # (a fork, or `file://` and a checkout's path).
-repo="${DREAMER_APPS_REPO:-https://github.com/probablyrobot/dreamer-demo-apps}"
+repo="${DREAMER_APPS_REPO:-https://github.com/probablyrobot/dreamer-apps}"
 
 command -v dream >/dev/null 2>&1 || {
   echo "install.sh: Dreamer is not installed: see https://github.com/probablyrobot/dreamer" >&2

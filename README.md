@@ -1,4 +1,4 @@
-# Dreamer demo apps
+# Dreamer apps
 
 Apps for the [Dreamer](https://github.com/probablyrobot/dreamer) terminal.
 Each folder with an `app.toml` is one app.
@@ -15,8 +15,8 @@ Each folder with an `app.toml` is one app.
 With Dreamer 0.19 or later, straight from the repository:
 
 ```sh
-dream app install https://github.com/probablyrobot/dreamer-demo-apps --all       # every app
-dream app install https://github.com/probablyrobot/dreamer-demo-apps --app fx    # one of them
+dream app install https://github.com/probablyrobot/dreamer-apps --all       # every app
+dream app install https://github.com/probablyrobot/dreamer-apps --app fx    # one of them
 dream app update                                                                 # later: take what changed here
 ```
 
