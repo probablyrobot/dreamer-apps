@@ -35,12 +35,19 @@ import urllib.request
 import xml.etree.ElementTree as ET
 
 # One port a page: the rates on the first, the news on the second. The two
-# apps (local.fx and local.fx-news) run this same program; whichever starts
+# apps (probablyrobot.fx and probablyrobot.fx-news) run this same program; whichever starts
 # first serves both pages and reads the data, and the other waits its turn.
 PORTS = {"rates": 47614, "news": 47615}
 ORIGINS = {"http://127.0.0.1:%d" % p for p in PORTS.values()}
 HERE = os.path.dirname(os.path.abspath(__file__))
-CONFIG_PATH = os.path.expanduser("~/.config/dreamer-fx/config.json")
+# The pairs are settings: Dreamer names a folder for them that it versions
+# with the rest of the configuration (DREAMER_APP_SETTINGS, from Dreamer
+# 0.20). Before that, and outside Dreamer, they are where they always were.
+OLD_CONFIG_PATH = os.path.expanduser("~/.config/dreamer-fx/config.json")
+CONFIG_PATH = (os.path.join(os.environ["DREAMER_APP_SETTINGS"], "config.json")
+               if os.environ.get("DREAMER_APP_SETTINGS") else OLD_CONFIG_PATH)
+# Which pair is selected changes with every click: this machine's, not a setting.
+STATE_PATH = os.path.expanduser("~/.local/state/dreamer-fx/selected")
 
 DEFAULTS = {
     "selected": "EURUSD",
@@ -88,9 +95,20 @@ def clean_config(raw):
 
 
 def read_config():
+    # Settings kept where they were before Dreamer named a folder move there once.
+    path = CONFIG_PATH if os.path.exists(CONFIG_PATH) else OLD_CONFIG_PATH
     try:
-        with open(CONFIG_PATH) as f:
-            return clean_config(json.load(f))
+        with open(path) as f:
+            raw = json.load(f)
+        try:
+            with open(STATE_PATH) as f:
+                raw["selected"] = f.read().strip() or raw.get("selected")
+        except OSError:
+            pass
+        cfg = clean_config(raw)
+        if path != CONFIG_PATH:
+            write_config(cfg)
+        return cfg
     except FileNotFoundError:
         cfg = clean_config(DEFAULTS)
         write_config(cfg)
@@ -99,13 +117,25 @@ def read_config():
         return clean_config(DEFAULTS)
 
 
-def write_config(cfg):
-    os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
-    tmp = CONFIG_PATH + ".tmp"
+def write_file(path, text):
+    os.makedirs(os.path.dirname(path), exist_ok=True)
+    try:
+        with open(path) as f:
+            if f.read() == text:
+                return
+    except OSError:
+        pass
+    tmp = path + ".tmp"
     with open(tmp, "w") as f:
-        json.dump(cfg, f, indent=2)
-        f.write("\n")
-    os.replace(tmp, CONFIG_PATH)
+        f.write(text)
+    os.replace(tmp, path)
+
+
+def write_config(cfg):
+    # The groups are the settings; the selection is kept apart, so choosing
+    # a pair does not change a file the environment versions.
+    write_file(CONFIG_PATH, json.dumps({"groups": cfg["groups"]}, indent=2) + "\n")
+    write_file(STATE_PATH, cfg["selected"] + "\n")
 
 
 def board_pairs():

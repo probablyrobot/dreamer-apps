@@ -8,7 +8,7 @@ Requires Dreamer 0.16.1 or later. For the graphical dashboard, use the Dreamer d
 
 ```sh
 dream app install .
-dream app launch local.deyta-training
+dream app launch probablyrobot.deyta-training
 ```
 
 The source package defaults to `http://localhost:4780`, Deyta's default `deyta start` port. Use Tab to focus the **Projects** list, then use Up/Down or click a project to switch immediately. In **Training runs**, use Enter to open the highlighted run. Click a dashboard tab, or use Left/Right while its tab list has focus. In terminal mode, use Left/Right for the lower panel's tabs. Use **Refresh** to read immediately. With no explicit run selected, the monitor follows the newest active run, or the newest recorded run when nothing is active. A wider window gives the charts more room for axes and labels.
@@ -18,7 +18,7 @@ The source package defaults to `http://localhost:4780`, Deyta's default `deyta s
 ```sh
 python3 configure.py https://your-deyta-host.example
 # Open a new window with that default:
-dream app launch local.deyta-training
+dream app launch probablyrobot.deyta-training
 ```
 
 Use the **server origin**, not a `/p/...` page URL. `configure.py` installs a copy with that origin as its default and approves it in Dreamer's `[net]` host allowlist. Use repeatable `--allow URL` to preapprove additional origins; switch between approved origins with **Deyta URL** and **Connect**. A URL typed into the app is used for that window. Rerun `configure.py` and launch a new window to change the default or allowlist. You can keep more than one monitor window open.

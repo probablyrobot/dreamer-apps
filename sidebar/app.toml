@@ -1,11 +1,13 @@
 # A narrow side pane: market tickers with sparklines, the weather in a few
 # places, and this month's Anthropic and OpenAI spend as a chart. What it
-# shows is set in ~/.config/dreamer-sidebar/config.json, which the app
+# shows is set in config.json in its settings folder
+# (app-settings/<its id>/ in Dreamer's configuration; before Dreamer 0.20,
+# ~/.config/dreamer-sidebar/), which the app
 # writes with its defaults the first time it runs and reads again whenever
 # the file changes.
 schema_version = 2
-id = "local.sidebar"
-version = "0.14.3"
+id = "probablyrobot.sidebar"
+version = "0.15.0"
 title = "Sidebar"
 capabilities = ["process", "agents.runs", "agents.notifications", "approvals.list", "system.usage"]
 # Agents run in other panes, so the list of them reaches beyond this one.

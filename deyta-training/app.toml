@@ -1,6 +1,6 @@
 schema_version = 2
-id = "local.deyta-training"
-version = "0.4.1"
+id = "probablyrobot.deyta-training"
+version = "0.5.0"
 title = "Deyta · Training Monitor"
 capabilities = ["net.fetch"]
 

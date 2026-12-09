@@ -1,8 +1,8 @@
-# Headlines and the economic calendar for the pair selected in local.fx.
-# It runs that app's program, so local.fx must be installed too.
+# Headlines and the economic calendar for the pair selected in probablyrobot.fx.
+# It runs that app's program, so probablyrobot.fx must be installed too.
 schema_version = 2
-id = "local.fx-news"
-version = "0.1.2"
+id = "probablyrobot.fx-news"
+version = "0.2.0"
 title = "FX news"
 capabilities = ["process"]
 
