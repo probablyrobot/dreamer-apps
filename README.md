@@ -5,10 +5,10 @@ Each folder with an `app.toml` is one app.
 
 | Folder | App | What it is |
 | --- | --- | --- |
-| `sidebar/` | `local.sidebar` | A narrow pinned pane: stock tickers, weather, and model spend |
-| `fx/` | `local.fx` | Live exchange rates: a board of pairs, a chart, and the majors against each other |
-| `fx-news/` | `local.fx-news` | News and the economic calendar for the pair selected in `fx`; needs `fx` installed |
-| `deyta-training/` | `local.deyta-training` | A window that follows Deyta training runs: progress, curves, evaluation, GPU and cost |
+| `sidebar/` | `probablyrobot.sidebar` | A narrow pinned pane: stock tickers, weather, and model spend |
+| `fx/` | `probablyrobot.fx` | Live exchange rates: a board of pairs, a chart, and the majors against each other |
+| `fx-news/` | `probablyrobot.fx-news` | News and the economic calendar for the pair selected in `fx`; needs `fx` installed |
+| `deyta-training/` | `probablyrobot.deyta-training` | A window that follows Deyta training runs: progress, curves, evaluation, GPU and cost |
 
 ## Install
 
@@ -30,8 +30,8 @@ Installing only makes an app available. Nothing opens, and nothing is
 pinned: where an app shows is your choice.
 
 ```sh
-dream app launch local.fx                # in a tab of its own
-dream app launch local.fx --beside %3    # beside a pane
+dream app launch probablyrobot.fx                # in a tab of its own
+dream app launch probablyrobot.fx --beside %3    # beside a pane
 ```
 
 To keep one at the side of every window, pin it in `dreamer.yaml`
@@ -54,6 +54,11 @@ changed app whose version did not move.
 
 ## Settings
 
-The apps keep their own settings outside this repository, in
-`~/.config/dreamer-sidebar/` and `~/.config/dreamer-fx/`, written with
-defaults the first time each runs. Keys and tokens never go in a package.
+Each app keeps what you chose in it in a settings folder of its own,
+`app-settings/<app id>/` in Dreamer's configuration directory, written
+with defaults the first time it runs. Dreamer versions that folder with
+the rest of your environment, so `dream env` saves it and brings it to
+your other machines. (Before Dreamer 0.20 the settings are in
+`~/.config/dreamer-sidebar/` and `~/.config/dreamer-fx/`; they move by
+themselves.) Keys and tokens never go in a package or in a settings file:
+an app reads them from your shell by name.

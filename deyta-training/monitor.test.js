@@ -192,7 +192,7 @@ test("graphical charts load a bundled page with only bounded chart data", () => 
     return (v?.children ?? (v?.type ? [v] : [])).map(find).find(Boolean);
   };
   const url = find(h.def.view(h.ctx.state, incoming));
-  expect(url).toStartWith("dreamer-app://local.deyta-training/charts.html#");
+  expect(url).toStartWith("dreamer-app://probablyrobot.deyta-training/charts.html#");
   const data = JSON.parse(decodeURIComponent(url.split("#")[1]));
   expect(Object.keys(data)).toEqual(["project", "projectKey", "fresh", "stale", "ema", "run", "train", "evaluation", "series"]);
   expect(data.ema).toBe(false);

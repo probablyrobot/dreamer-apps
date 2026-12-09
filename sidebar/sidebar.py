@@ -16,7 +16,15 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-CONFIG_PATH = os.path.expanduser("~/.config/dreamer-sidebar/config.json")
+# Where this machine keeps what is its own: what Claude Code's status line
+# saves for the limit bars, and the scripts that set that up.
+LOCAL_DIR = os.path.expanduser("~/.config/dreamer-sidebar")
+# The settings. Dreamer names a folder for them that it versions with the
+# rest of the configuration (DREAMER_APP_SETTINGS, from Dreamer 0.20);
+# before that, and outside Dreamer, they are beside the rest.
+OLD_CONFIG_PATH = os.path.join(LOCAL_DIR, "config.json")
+CONFIG_PATH = (os.path.join(os.environ["DREAMER_APP_SETTINGS"], "config.json")
+               if os.environ.get("DREAMER_APP_SETTINGS") else OLD_CONFIG_PATH)
 
 DEFAULTS = {
     # Yahoo Finance symbols, with the name to show for each.
@@ -311,7 +319,7 @@ def account_rows():
     # The plan's limits, as Claude Code last told its status line
     # (~/.config/dreamer-sidebar/claude-statusline saves them).
     try:
-        with open(os.path.join(os.path.dirname(CONFIG_PATH), "claude-limits.json")) as f:
+        with open(os.path.join(LOCAL_DIR, "claude-limits.json")) as f:
             told = json.load(f)
     except (OSError, ValueError):
         told = {}
@@ -396,10 +404,15 @@ def read_config():
     if not os.path.exists(CONFIG_PATH):
         try:
             os.makedirs(os.path.dirname(CONFIG_PATH), exist_ok=True)
+            # Settings from before Dreamer named a folder move there once.
+            start = DEFAULTS
+            if CONFIG_PATH != OLD_CONFIG_PATH and os.path.exists(OLD_CONFIG_PATH):
+                with open(OLD_CONFIG_PATH) as f:
+                    start = json.load(f)
             with open(CONFIG_PATH, "w") as f:
-                json.dump(DEFAULTS, f, indent=2, ensure_ascii=False)
+                json.dump(start, f, indent=2, ensure_ascii=False)
                 f.write("\n")
-        except OSError as e:
+        except (OSError, ValueError) as e:
             return DEFAULTS, "settings not written: %s" % e
     try:
         with open(CONFIG_PATH) as f:

@@ -450,7 +450,7 @@ function view(s: State, incoming: Snapshot) {
     navigation(s, incoming),
     s.graphics && d && !d.demo && d.project ? ui.web({ key: "visual-dashboard",
       // No API access in the page: bounded read-only data travels in the local URL fragment.
-      src: "dreamer-app://local.deyta-training/charts.html#" + encodeURIComponent(JSON.stringify(graphicalData(s, d))),
+      src: "dreamer-app://probablyrobot.deyta-training/charts.html#" + encodeURIComponent(JSON.stringify(graphicalData(s, d))),
     }) : ui.split({ key: "analysis", direction: "column", sizes: [50, 50], children: [curves(s, incoming), details] }),
   ] }), { title: "Deyta Training", status: `${freshness(d)} · Tab: focus · Enter: open run · ←/→: tabs` });
 }
