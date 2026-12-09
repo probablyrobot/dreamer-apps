@@ -1,0 +1,10 @@
+{"kind":"component","node":"url","action":"submit","value":"http://unapproved.example"}
+{"kind":"key","key":"Tab"}
+{"kind":"key","key":"Tab"}
+{"kind":"key","key":"Tab"}
+{"kind":"key","key":"Tab"}
+{"kind":"component","node":"smooth","action":"change","value":true}
+{"kind":"key","key":"Tab"}
+{"kind":"key","key":"Down"}
+{"kind":"key","key":"Up"}
+{"kind":"key","key":"Right"}

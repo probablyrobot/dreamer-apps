@@ -1,0 +1,79 @@
+:root {
+  color-scheme: dark;
+  --bg:#0b111c; --panel:#111b2a; --raised:#152235; --ink:#eef5ff; --muted:#a2b1c6;
+  --edge:#27384d; --grid:#26374c; --mint:#6be1ce; --violet:#b6a4ff; --gold:#ffbe7a;
+  --blue:#87bdff; --pink:#f29bca; --danger:#ffb38e;
+}
+@media (prefers-color-scheme:light) {
+  :root {
+    color-scheme:light;
+    --bg:#f2f6fb; --panel:#fff; --raised:#edf3fb; --ink:#1a293b; --muted:#50637b;
+    --edge:#d5e0ed; --grid:#e0e9f3; --mint:#087e71; --violet:#6943bd; --gold:#a34e00;
+    --blue:#225fac; --pink:#a33878; --danger:#a14118;
+  }
+}
+* {box-sizing:border-box}
+[hidden] {display:none!important}
+body {margin:0; min-width:0; color:var(--ink); background:radial-gradient(ellipse at 6% 0%,color-mix(in srgb,var(--blue) 10%,transparent),transparent 42%),var(--bg); font:14px/1.45 system-ui,-apple-system,sans-serif}
+main {max-width:1600px; margin:auto; padding:clamp(12px,2.4vw,28px)}
+h1,h2,h3,p,dl,dd {margin:0}
+h1 {font-size:clamp(24px,3.8vw,44px); line-height:1.12; letter-spacing:-.055em; overflow-wrap:anywhere}
+h2 {font-size:clamp(16px,2.3vw,22px); letter-spacing:-.028em}
+h3 {font-size:13px; font-weight:650; letter-spacing:-.01em}
+button {font:inherit; color:inherit; cursor:pointer}
+button:disabled {opacity:.48; cursor:default}
+button:focus-visible,summary:focus-visible,[role=tabpanel]:focus-visible {outline:2px solid var(--blue); outline-offset:3px}
+.masthead,.hero-head,.section-head,.card-top {display:flex; justify-content:space-between; align-items:center; gap:12px}
+.masthead {margin-bottom:clamp(12px,2vw,22px); align-items:flex-end}
+.eyebrow {font-size:10px; letter-spacing:.17em; font-weight:750; color:var(--muted); margin-bottom:7px}
+.mark {display:inline-block; margin-right:4px; width:9px; height:9px; background:var(--mint); border-radius:3px; transform:rotate(45deg)}
+.pill {border:1px solid var(--edge); border-radius:999px; padding:4px 10px; font-size:11px; color:var(--muted); background:var(--panel); max-width:40ch; overflow-wrap:anywhere}
+.pill.active {color:var(--mint); border-color:color-mix(in srgb,var(--mint) 45%,var(--edge))}
+.pill.warning,.warning {color:var(--danger)}
+nav {border-bottom:1px solid var(--edge); margin-bottom:16px}
+[role=tablist] {display:flex; gap:clamp(4px,2vw,20px)}
+[role=tab] {background:none; border:0; border-bottom:2px solid transparent; padding:8px 10px; color:var(--muted); font-weight:650; white-space:nowrap}
+[role=tab][aria-selected=true] {color:var(--mint); border-color:var(--mint)}
+.hero,.card {border:1px solid var(--edge); border-radius:14px; background:var(--panel); min-width:0}
+.hero {padding:clamp(12px,2vw,20px); background:linear-gradient(112deg,var(--raised),var(--panel)); overflow-wrap:anywhere}
+.hero .eyebrow {margin-bottom:4px}
+.progress-wrap {margin-top:13px}
+.progress-label {display:flex; justify-content:space-between; gap:12px; color:var(--muted); font-variant-numeric:tabular-nums; font-size:12px}
+progress {width:100%; height:7px; margin-top:6px; accent-color:var(--mint); border:0; border-radius:6px; background:var(--edge); overflow:hidden; display:block}
+progress::-webkit-progress-bar {background:var(--edge)}
+progress::-webkit-progress-value {background:var(--mint)}
+.section-head {margin:18px 0 9px}
+.reset {background:var(--panel); border:1px solid var(--edge); border-radius:7px; padding:5px 9px; font-size:11px; white-space:nowrap}
+.muted,footer {font-size:12px; color:var(--muted)}
+.chart-grid {display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:10px}
+.chart-grid .wide {grid-column:1/-1}
+.card {padding:12px; overflow:hidden}
+.card-top {margin-bottom:5px; min-height:22px; flex-wrap:wrap}
+.card-top h3::before {content:""; display:inline-block; width:7px; height:7px; border-radius:50%; background:var(--accent,var(--mint)); margin-right:7px; vertical-align:1px}
+output {color:var(--accent,var(--mint)); font-size:12px; font-weight:750; font-variant-numeric:tabular-nums; white-space:nowrap}
+.plot {height:clamp(110px,18vh,195px); min-width:0}
+.wide .plot {height:clamp(160px,30vh,310px)}
+#training-plots .wide .plot {height:clamp(145px,23vh,245px)}
+.empty {color:var(--muted); font-size:13px; padding:12px 0}
+.standalone {padding:14px; border:1px dashed var(--edge); border-radius:12px}
+.chart-caption {font-size:10px; text-align:right; color:var(--muted); padding-right:8px}
+.u-select {background:color-mix(in srgb,var(--accent) 17%,transparent)}
+.u-cursor-x {border-color:var(--muted)}
+.summary {margin-top:8px; font-size:13px}
+.summary p + p {margin-top:6px}
+#autopilot,.hero .warning {margin-top:8px}
+dl {display:flex; gap:clamp(18px,5vw,56px); margin-top:12px; flex-wrap:wrap}
+dt {font-size:11px; color:var(--muted)}
+dd {font-size:13px; margin-top:3px}
+#leaderboard {margin-top:14px}
+summary {cursor:pointer; font-weight:650}
+#board-meta {margin-left:8px; font-weight:400}
+#board-note {margin-top:6px}
+.table-wrap {overflow:auto; margin-top:10px}
+table {width:100%; border-collapse:collapse; font-size:12px; font-variant-numeric:tabular-nums}
+th,td {padding:7px 8px; border-top:1px solid var(--edge); text-align:right; white-space:nowrap}
+th:first-child,td:first-child {text-align:left; white-space:normal}
+th {color:var(--muted); font-size:11px; font-weight:600}
+footer {margin:14px 0 0}
+@media(max-width:560px) {.masthead {align-items:flex-start; flex-direction:column} .pill {max-width:none}}
+@media(max-width:430px) {.chart-grid {grid-template-columns:1fr} .chart-grid .wide {grid-column:auto} [role=tab] {padding-inline:6px}}
