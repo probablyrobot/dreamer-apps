@@ -1,0 +1,13 @@
+schema_version = 2
+id = "local.deyta-training"
+version = "0.4.1"
+title = "Deyta · Training Monitor"
+capabilities = ["net.fetch"]
+
+[script]
+source = "app.ts"
+
+[web]
+
+[net]
+hosts = ["localhost:4780", "127.0.0.1:4780"]

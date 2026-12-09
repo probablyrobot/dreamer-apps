@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self'">
+  <title>Deyta · Training monitor</title>
+  <link rel="stylesheet" href="vendor/uPlot.min.css">
+  <link rel="stylesheet" href="charts.css">
+  <script defer src="vendor/uPlot.iife.min.js"></script>
+  <script defer src="charts.js"></script>
+</head>
+<body>
+  <main>
+    <header class="masthead">
+      <div><p class="eyebrow"><span class="mark" aria-hidden="true"></span> DEYTA / MODEL WORKBENCH</p><h1 id="project">Training monitor</h1></div>
+      <p id="fresh" class="pill" aria-live="polite">Waiting for Deyta</p>
+    </header>
+    <nav aria-label="Dashboard sections">
+      <div role="tablist" aria-label="Dashboard views">
+        <button type="button" role="tab" id="training-tab" aria-controls="training" aria-selected="true" data-tab="training">Training</button>
+        <button type="button" role="tab" id="eval-tab" aria-controls="eval" aria-selected="false" tabindex="-1" data-tab="eval">Evaluation</button>
+        <button type="button" role="tab" id="gpu-tab" aria-controls="gpu" aria-selected="false" tabindex="-1" data-tab="gpu">GPU &amp; cost</button>
+      </div>
+    </nav>
+    <section id="training" role="tabpanel" aria-labelledby="training-tab" tabindex="0">
+      <div class="run hero" id="run">
+        <div class="hero-head"><div><p class="eyebrow">SELECTED RUN</p><h2 id="run-name"></h2></div><span id="run-state" class="pill"></span></div>
+        <div class="progress-wrap" id="progress-wrap"><div class="progress-label"><span id="steps"></span><span id="eta"></span></div><progress id="progress" aria-label="Training progress" max="1" hidden></progress></div>
+        <p id="run-alert" class="warning" hidden></p>
+      </div>
+      <p class="empty standalone" id="no-run" hidden>No training run is selected.</p>
+      <div class="section-head" id="curve-head"><div><h2>Training curves</h2><p id="mode" class="muted"></p></div><button class="reset" type="button" disabled>Reset zoom</button></div>
+      <div class="chart-grid" id="training-plots"></div>
+    </section>
+    <section id="eval" role="tabpanel" aria-labelledby="eval-tab" tabindex="0" hidden>
+      <div class="hero" id="eval-intro"><p class="eyebrow">PROJECT EVALUATION</p><h2>Progress toward the target</h2><div class="summary" id="train-summary"></div><p id="autopilot" class="muted" hidden></p></div>
+      <div class="section-head"><div><h2>Dev score by attempt</h2><p id="eval-label" class="muted">Dev scores are not held-out test verdicts.</p></div><button class="reset" type="button" disabled>Reset zoom</button></div>
+      <div class="chart-grid" id="eval-plots"></div>
+      <details id="leaderboard" class="card">
+        <summary><span>Dev leaderboard</span><span id="board-meta" class="muted"></span></summary>
+        <div class="summary" id="eval-summary"></div>
+        <p id="board-note" class="muted" hidden></p>
+        <div id="scores" class="table-wrap"></div>
+      </details>
+    </section>
+    <section id="gpu" role="tabpanel" aria-labelledby="gpu-tab" tabindex="0" hidden>
+      <div class="hero"><p class="eyebrow">SELECTED RUN</p><h2>Resources &amp; checkpoints</h2><dl><div><dt>Cost</dt><dd id="cost"></dd></div><div><dt>Checkpoints</dt><dd id="ckpt"></dd></div></dl></div>
+      <div class="section-head"><div><h2>GPU telemetry</h2><p class="muted">Elapsed time since training started</p></div><button class="reset" type="button" disabled>Reset zoom</button></div>
+      <p class="empty standalone" id="no-gpu" hidden>No GPU telemetry reported for this run.</p>
+      <div class="chart-grid gpu-grid" id="gpu-plots"></div>
+    </section>
+    <footer>Hover for a reading · Drag to zoom · Double-click to reset</footer>
+  </main>
+</body>
+</html>

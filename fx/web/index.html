@@ -1,0 +1,462 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FX rates</title>
+<link rel="stylesheet" href="/base.css">
+<style>
+  .top { flex: none; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; padding: 12px 14px 0; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.55fr) minmax(380px, 1fr); gap: 12px; padding: 12px 14px; }
+
+  /* Trading sessions: one lane a city, a day wide, with now marked. */
+  .sessions { padding: 8px 12px 6px; display: grid; grid-template-columns: 196px minmax(0, 1fr); column-gap: 10px; row-gap: 3px; align-items: center; position: relative; }
+  .sessions .city { display: flex; justify-content: space-between; gap: 8px; white-space: nowrap; font-size: 11px; }
+  .sessions .city b { font-weight: 600; }
+  .sessions .city.shut b { color: var(--muted); font-weight: 500; }
+  .sessions .city span { color: var(--faint); font-size: 10.5px; }
+  .sessions .city.open span { color: var(--up); }
+  .lane { position: relative; height: 9px; border-radius: 3px; background: var(--bg); }
+  .lane i { position: absolute; top: 0; bottom: 0; border-radius: 3px; background: color-mix(in srgb, var(--cool) 38%, transparent); }
+  .lane i.on { background: var(--cool); }
+  .hours { position: relative; height: 12px; font-size: 9px; color: var(--faint); }
+  .hours span { position: absolute; transform: translateX(-50%); }
+  .lane u { position: absolute; top: -2px; bottom: -2px; width: 2px; margin-left: -1px; background: var(--text); border-radius: 1px; }
+
+  .bench { display: grid; grid-auto-flow: column; gap: 8px; }
+  .bench .card { padding: 8px 12px; min-width: 104px; display: flex; flex-direction: column; justify-content: space-between; }
+  .bench .who { font-size: 10.5px; color: var(--muted); white-space: nowrap; }
+  .bench .big { font-size: 16px; font-weight: 600; letter-spacing: -.02em; margin: 2px 0 3px; }
+  .bench .pill { align-self: flex-start; }
+
+  /* The board. */
+  .left { min-height: 0; padding-right: 2px; }
+  .board { columns: 2; column-gap: 12px; }
+  .group { break-inside: avoid; margin-bottom: 12px; }
+  .cols, .rate { display: grid; grid-template-columns: 58px 84px 50px 62px 60px minmax(48px, 1fr) 16px; align-items: center; gap: 10px; }
+  .cols { padding: 0 11px 5px; font-size: 10px; color: var(--faint); }
+  .cols b { font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--muted); white-space: nowrap; }
+  .cols .r { text-align: right; }
+  .group .card { overflow: hidden; }
+  .rate { padding: 0 10px; height: 31px; cursor: pointer; position: relative; }
+  .rate + .rate { border-top: 1px solid var(--line); }
+  .rate:hover { background: var(--lift); }
+  .rate.sel { background: var(--lift); }
+  .rate.sel::before { content: ""; position: absolute; left: 0; top: 5px; bottom: 5px; width: 3px; border-radius: 0 3px 3px 0; background: var(--cool); }
+  .rate .name { font-weight: 600; white-space: nowrap; }
+  .rate .name span { color: var(--muted); font-weight: 500; }
+  .rate .price { text-align: right; font-size: 12.5px; border-radius: 5px; padding: 0 3px; margin: 0 -3px; }
+  .rate.stale .price { opacity: .55; }
+  .rate .pips { text-align: right; font-weight: 600; font-size: 11.5px; }
+  .rate .pill { justify-self: end; }
+  .rate .x { visibility: hidden; border: 0; background: none; color: var(--faint); padding: 0; width: 16px; height: 16px; border-radius: 4px; line-height: 1; font-size: 13px; }
+  .rate:hover .x, .rate .x:focus-visible { visibility: visible; }
+  .rate .x:hover { color: var(--down); }
+  .day { position: relative; height: 4px; border-radius: 2px; background: var(--line); }
+  .day i { position: absolute; top: -3px; width: 2px; height: 10px; border-radius: 1px; background: var(--text); transform: translateX(-1px); }
+  /* A tick: the rate lights up, then fades when the class is taken off. */
+  .rate .price, .dprice { transition: background .5s ease-out; }
+  .rate .price.t-up, .dprice.t-up { background: color-mix(in srgb, var(--up) 30%, transparent); transition: none; }
+  .rate .price.t-down, .dprice.t-down { background: color-mix(in srgb, var(--down) 30%, transparent); transition: none; }
+
+  .add { break-inside: avoid; display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 6px; align-items: center; }
+  .add select.field { padding: 4px 6px; }
+  .btn { border: 1px solid var(--line); background: var(--card); border-radius: 7px; padding: 4px 10px; font-weight: 600; }
+  .btn:hover { background: var(--lift); }
+  .add .why { grid-column: 1 / -1; font-size: 11px; color: var(--warm); min-height: 15px; }
+
+  /* The selected pair. */
+  .right { min-height: 0; display: grid; grid-template-rows: minmax(0, 1.25fr) auto; gap: 12px; }
+  .detail { display: flex; flex-direction: column; min-height: 0; padding: 12px 14px 10px; }
+  .dhead { display: flex; justify-content: space-between; align-items: flex-end; gap: 12px; }
+  .dname { font-size: 12px; font-weight: 600; }
+  .dname span { color: var(--muted); font-weight: 400; margin-left: 6px; }
+  .dprice { font-size: 30px; line-height: 1.1; margin-top: 2px; border-radius: 6px; display: inline-block; padding: 0 4px; margin-left: -4px; }
+  .dprice .px { letter-spacing: -.03em; }
+  .dchg { text-align: right; white-space: nowrap; }
+  .dchg .n { font-size: 15px; font-weight: 600; }
+  .dchg .at { font-size: 10.5px; color: var(--faint); margin-top: 3px; }
+  .dbar { display: flex; justify-content: space-between; align-items: center; margin: 10px 0 4px; gap: 8px; }
+  .read { font-size: 11px; color: var(--muted); white-space: nowrap; }
+  #chart { flex: 1; min-height: 90px; position: relative; }
+  #chart svg { position: absolute; inset: 0; }
+  .axis { font-size: 9.5px; fill: var(--faint); }
+  .stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; }
+  .stats div { min-width: 0; }
+  .stats small { display: block; font-size: 10px; color: var(--muted); white-space: nowrap; }
+  .stats b { font-weight: 600; white-space: nowrap; }
+  .conv { display: flex; align-items: center; gap: 7px; border-top: 1px solid var(--line); margin-top: 8px; padding-top: 8px; white-space: nowrap; }
+  .conv input { width: 92px; text-align: right; }
+  .conv output { font-weight: 600; font-size: 13px; }
+  .conv .btn { margin-left: auto; padding: 3px 8px; font-weight: 500; color: var(--muted); }
+
+  .lower { display: grid; grid-template-columns: minmax(150px, .8fr) minmax(0, 1.5fr); gap: 12px; }
+  .lower > div { min-width: 0; }
+  .strength { padding: 7px 12px; }
+  .str { display: grid; grid-template-columns: 30px minmax(0, 1fr) 46px; gap: 8px; align-items: center; height: 23px; }
+  .str b { font-weight: 600; }
+  .str .v { text-align: right; font-weight: 600; font-size: 11px; }
+  .str .bar { position: relative; height: 6px; background: linear-gradient(var(--line), var(--line)) center / 1px 100% no-repeat; }
+  .str .bar i { position: absolute; top: 0; bottom: 0; border-radius: 2px; }
+  table.matrix { border-collapse: separate; border-spacing: 2px; width: 100%; table-layout: fixed; padding: 5px; }
+  .matrix th { font-size: 10px; font-weight: 600; color: var(--muted); height: 20px; }
+  .matrix td { height: 21px; text-align: center; font-size: 10.5px; font-weight: 500; border-radius: 4px; cursor: pointer; }
+  .matrix td:hover { outline: 1px solid var(--text); }
+  .matrix td.self { cursor: default; outline: 0; color: var(--faint); }
+  .matrix td.sel { outline: 1.5px solid var(--cool); }
+
+  @media (max-width: 1020px) {
+    body { overflow: auto; } main { grid-template-columns: 1fr; } .top { grid-template-columns: 1fr; }
+    .left { overflow: visible; } #chart { min-height: 200px; } .bench { grid-auto-flow: row; grid-template-columns: repeat(4, 1fr); }
+  }
+  @media (max-width: 640px) { .board { columns: 1; } .lower { grid-template-columns: 1fr; } .bench { grid-template-columns: 1fr 1fr; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="card sessions" id="sessions" aria-label="Trading sessions"></div>
+  <div class="bench" id="bench"></div>
+</header>
+<main>
+  <section class="left scroll"><div class="board" id="board"></div></section>
+  <section class="right">
+    <div class="card detail">
+      <div class="dhead">
+        <div><div class="dname" id="dname"></div><div class="dprice" id="dprice"></div></div>
+        <div class="dchg"><div class="n" id="dchg"></div><div class="at" id="dat"></div></div>
+      </div>
+      <div class="dbar">
+        <div class="chips" id="spans"></div>
+        <div class="read" id="read"></div>
+      </div>
+      <div id="chart"></div>
+      <div class="stats" id="stats"></div>
+      <div class="conv">
+        <input class="field" id="amount" inputmode="decimal" value="1,000" aria-label="Amount">
+        <span id="cfrom"></span><span class="faint">=</span><output id="cout"></output><span id="cto"></span>
+        <button class="btn" id="swap" type="button">Swap</button>
+      </div>
+    </div>
+    <div class="lower">
+      <div><h2>Strength today</h2><div class="card strength" id="strength"></div></div>
+      <div><h2>Majors today <span>row against column, %</span></h2><div class="card"><table class="matrix" id="matrix"></table></div></div>
+    </div>
+  </section>
+</main>
+<div class="foot"><span class="live off" id="live"></span><span class="grow" id="foot">Connecting…</span><span>Rates from Yahoo Finance</span></div>
+
+<script src="/base.js"></script>
+<script>
+const NAMES = { USD: "US dollar", EUR: "Euro", JPY: "Japanese yen", GBP: "British pound", CHF: "Swiss franc",
+  AUD: "Australian dollar", CAD: "Canadian dollar", NZD: "New Zealand dollar", RSD: "Serbian dinar", PLN: "Polish zloty",
+  HUF: "Hungarian forint", CZK: "Czech koruna", SEK: "Swedish krona", NOK: "Norwegian krone", DKK: "Danish krone",
+  TRY: "Turkish lira", CNH: "Chinese yuan, offshore", CNY: "Chinese yuan", SGD: "Singapore dollar", INR: "Indian rupee",
+  KRW: "South Korean won", MXN: "Mexican peso", BRL: "Brazilian real", ZAR: "South African rand", HKD: "Hong Kong dollar" };
+const CCY = ["USD", "EUR", "JPY", "GBP", "CHF", "AUD", "CAD", "NZD"];
+const SPANS = [["1d", "Today"], ["5d", "5 days"], ["1m", "Month"], ["3m", "3 months"], ["1y", "Year"], ["5y", "5 years"]];
+const S = { groups: [], quotes: {}, bench: [], selected: null, status: {}, span: "1d", chart: null, flip: false, shape: "", rows: {}, online: false };
+
+// ---- Trading sessions --------------------------------------------------------
+const CITIES = [["Sydney", "Australia/Sydney", 7, 16], ["Tokyo", "Asia/Tokyo", 9, 18], ["London", "Europe/London", 8, 17], ["New York", "America/New_York", 8, 17]];
+function zone(tz, ms) {
+  const f = new Intl.DateTimeFormat("en-US", { timeZone: tz, hourCycle: "h23", year: "numeric", month: "numeric", day: "numeric", hour: "numeric", minute: "numeric" });
+  const o = {}; for (const p of f.formatToParts(new Date(ms))) o[p.type] = +p.value; return o;
+}
+// A city's business days around now, as [open, close] in real time.
+function sessionsOf([, tz, from, to], now) {
+  const out = [];
+  for (let d = -2; d <= 2; d++) {
+    const p = zone(tz, now + d * 864e5);
+    const guess = Date.UTC(p.year, p.month - 1, p.day, from);
+    const q = zone(tz, guess);
+    const open = guess - (Date.UTC(q.year, q.month - 1, q.day, q.hour, q.minute) - guess);
+    const weekday = new Date(Date.UTC(p.year, p.month - 1, p.day)).getUTCDay();
+    if (weekday !== 0 && weekday !== 6) out.push([open, open + (to - from) * 36e5]);
+  }
+  return out;
+}
+function sessions() {
+  const now = Date.now(), from = now - 4 * 36e5, width = 24 * 36e5;
+  const at = t => (t - from) / width * 100;
+  let html = "", anyOpen = false;
+  for (const city of CITIES) {
+    const all = sessionsOf(city, now);
+    const cur = all.find(([a, b]) => a <= now && now < b), next = all.find(([a]) => a > now);
+    anyOpen = anyOpen || !!cur;
+    const say = cur ? "closes in " + span(cur[1] - now) : next ? "opens in " + span(next[0] - now) : "";
+    html += `<div class="city ${cur ? "open" : "shut"}"><b>${city[0]}</b><span>${say}</span></div><div class="lane">` +
+      all.filter(([a, b]) => b > from && a < from + width).map(([a, b]) =>
+        `<i class="${a <= now && now < b ? "on" : ""}" style="left:${Math.max(0, at(a))}%;width:${Math.min(100, at(b)) - Math.max(0, at(a))}%"></i>`).join("") + `<u style="left:${at(now)}%" title="Now"></u></div>`;
+  }
+  let hours = "";
+  const first = Math.ceil(from / (3 * 36e5)) * 3 * 36e5;
+  for (let t = first; t < from + width; t += 3 * 36e5) if (at(t) > 2 && at(t) < 98) hours += `<span style="left:${at(t)}%">${clock(t)}</span>`;
+  html += `<div class="city"><span>${anyOpen ? "Your time" : "Markets are closed"}</span></div><div class="hours">${hours}</div>`;
+  $("#sessions").innerHTML = html;
+}
+
+// ---- Benchmarks ---------------------------------------------------------------
+function bench() {
+  $("#bench").innerHTML = S.bench.map(b => {
+    const q = S.quotes[b.key] || {}, c = pct(q.p, q.prev);
+    const v = q.p == null ? "–" : b.key === "US10Y" ? q.p.toFixed(3) + "%" : priceText(q.p, 2);
+    return `<div class="card"><div class="who">${esc(b.name)}</div><div class="big">${v}</div><span class="pill ${tone(c)}">${pctText(c)}</span></div>`;
+  }).join("");
+}
+
+// ---- The board ------------------------------------------------------------------
+function rowHTML(pair) {
+  return `<div class="rate" role="button" tabindex="0" data-pair="${pair}">
+    <div class="name">${pair.slice(0, 3)}<span>/${pair.slice(3)}</span></div>
+    <div class="price"></div><div class="pips"></div><span class="pill flat"></span>
+    <div class="day"><i></i></div><div class="spark"></div>
+    <button class="x" type="button" title="Remove ${slash(pair)} from the board" aria-label="Remove ${slash(pair)}">×</button></div>`;
+}
+function board() {
+  const shape = JSON.stringify(S.groups);
+  if (shape !== S.shape) {
+    S.shape = shape;
+    $("#board").innerHTML = S.groups.map(g => `<div class="group">
+      <div class="cols"><b>${esc(g.name)}</b><span class="r">Rate</span><span class="r">Pips</span><span class="r">Today</span><span>Day range</span><span></span><span></span></div>
+      <div class="card">${g.pairs.map(rowHTML).join("") || '<div class="rate faint" style="cursor:default">No pairs yet</div>'}</div></div>`).join("") +
+      `<form class="add" id="add"><input class="field" id="newpair" placeholder="Add a pair, such as EURNOK" maxlength="7" autocomplete="off" spellcheck="false" aria-label="Pair to add">
+       <select class="field" id="newgroup" aria-label="Group">${S.groups.map(g => `<option>${esc(g.name)}</option>`).join("")}</select>
+       <button class="btn">Add pair</button><div class="why" id="why"></div></form>`;
+    S.rows = {};
+    for (const el of document.querySelectorAll(".rate[data-pair]")) S.rows[el.dataset.pair] = el;
+  }
+  for (const pair in S.rows) row(pair, true);
+}
+function row(pair, withSpark) {
+  const el = S.rows[pair], q = S.quotes[pair];
+  if (!el) return;
+  el.classList.toggle("sel", pair === S.selected);
+  if (!q) return;
+  const c = pct(q.p, q.prev), t = tone(c);
+  el.children[1].innerHTML = priceHTML(q.p);
+  el.children[2].textContent = pipsText(q.p, q.prev); el.children[2].className = "pips " + (t === "flat" ? "muted" : t);
+  el.children[3].textContent = pctText(c); el.children[3].className = "pill " + t;
+  if (q.hi != null && q.hi > q.lo) el.children[4].firstChild.style.left = Math.min(100, Math.max(0, (q.p - q.lo) / (q.hi - q.lo) * 100)) + "%";
+  el.children[4].title = q.hi != null ? `Low ${priceText(q.lo)}, high ${priceText(q.hi)}` : "";
+  const old = Date.now() - q.ts > 10 * 60000;
+  el.classList.toggle("stale", old);
+  el.children[1].title = "Last quoted " + new Date(q.ts).toLocaleString();
+  if (withSpark) el.children[5].innerHTML = spark(q.sp, 100, 20, q.prev);
+}
+function flash(el, dir) {
+  if (!el || !dir) return;
+  el.classList.remove("t-up", "t-down"); el.classList.add(dir > 0 ? "t-up" : "t-down");
+  clearTimeout(el._cool); el._cool = setTimeout(() => el.classList.remove("t-up", "t-down"), 300);
+}
+
+// ---- The selected pair -------------------------------------------------------------
+function detail() {
+  const pair = S.selected, q = S.quotes[pair] || {};
+  const [a, b] = [pair.slice(0, 3), pair.slice(3)];
+  $("#dname").innerHTML = `${slash(pair)}<span>${esc(NAMES[a] || a)} / ${esc(NAMES[b] || b)}</span>`;
+  $("#dprice").innerHTML = priceHTML(q.p);
+  const c = pct(q.p, q.prev), t = tone(c);
+  $("#dchg").innerHTML = q.p == null ? "" : `<span class="${t === "flat" ? "muted" : t}">${pipsText(q.p, q.prev)} pips</span> <span class="pill ${t}">${pctText(c)}</span>`;
+  $("#dat").textContent = q.ts ? "Last quoted " + (Date.now() - q.ts > 20 * 36e5 ? new Date(q.ts).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }) : clock(q.ts, true)) : "Waiting for a rate";
+  const range = q.hi != null ? ((q.hi - q.lo) / pipOf(q.p)).toFixed(0) + " pips" : "–";
+  const w = q.w52 || [];
+  $("#stats").innerHTML = [["Previous close", priceText(q.prev)], ["Day low and high", q.hi != null ? priceText(q.lo) + " – " + priceText(q.hi) : "–"],
+    ["Day range", range], ["52-week range", w[0] != null ? priceText(w[0], Math.min(4, places(w[0]))) + " – " + priceText(w[1], Math.min(4, places(w[1]))) : "–"]]
+    .map(([k, v]) => `<div><small>${k}</small><b>${v}</b></div>`).join("");
+  convert();
+}
+function convert() {
+  const pair = S.selected, q = S.quotes[pair] || {};
+  const [a, b] = S.flip ? [pair.slice(3), pair.slice(0, 3)] : [pair.slice(0, 3), pair.slice(3)];
+  const n = parseFloat($("#amount").value.replace(/[, ]/g, ""));
+  $("#cfrom").textContent = a; $("#cto").textContent = b;
+  $("#cout").textContent = q.p && isFinite(n) ? (S.flip ? n / q.p : n * q.p).toLocaleString("en-US", { maximumFractionDigits: 2, minimumFractionDigits: 2 }) : "–";
+}
+
+async function loadChart() {
+  const pair = S.selected, span = S.span;
+  try {
+    const r = await fetch(`/chart.json?pair=${pair}&span=${span}`);
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    if (pair !== S.selected || span !== S.span) return;
+    S.chart = d;
+  } catch (e) {
+    if (pair !== S.selected || span !== S.span) return;
+    S.chart = { pair, span, points: [], why: "The chart did not load. It is tried again each minute." };
+  }
+  drawChart();
+}
+function drawChart(hover) {
+  const el = $("#chart"), c = S.chart, w = el.clientWidth, h = el.clientHeight;
+  if (!c || c.pair !== S.selected || !w || !h) return;
+  const pts = c.points;
+  if (pts.length < 2) { el.innerHTML = `<div class="muted" style="padding:20px 0">${esc(c.why || "No trades in this period yet.")}</div>`; $("#read").textContent = ""; return; }
+  const padR = 52, padB = 16, pw = w - padR, ph = h - padB - 4;
+  const vals = pts.map(p => p[1]);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (c.prev != null) { lo = Math.min(lo, c.prev); hi = Math.max(hi, c.prev); }
+  if (hi === lo) { hi += pipOf(hi); lo -= pipOf(lo); }
+  const m = (hi - lo) * 0.06; lo -= m; hi += m;
+  // Today's chart runs on real time; longer ones skip the weekends.
+  const byTime = c.span === "1d", t0 = pts[0][0], t1 = pts[pts.length - 1][0];
+  const x = i => byTime ? (pts[i][0] - t0) / (t1 - t0 || 1) * pw : i / (pts.length - 1) * pw;
+  const y = v => 4 + ph * (1 - (v - lo) / (hi - lo));
+  const line = pts.map((p, i) => (i ? "L" : "M") + x(i).toFixed(1) + " " + y(p[1]).toFixed(1)).join("");
+  const base = c.prev != null ? c.prev : pts[0][1], last = pts[pts.length - 1][1];
+  const col = last >= base ? "var(--up)" : "var(--down)";
+  const d = places(last) === 5 ? 4 : places(last);
+  let g = "";
+  for (let i = 0; i <= 3; i++) { const v = lo + (hi - lo) * (i + 0.5) / 4; g += `<line x1="0" x2="${pw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/><text class="axis" x="${pw + 6}" y="${y(v) + 3}">${priceText(v, d)}</text>`; }
+  const label = t => c.span === "1d" ? clock(t) : c.span === "5d" ? new Date(t).toLocaleDateString([], { weekday: "short" })
+    : new Date(t).toLocaleDateString([], c.span === "5y" ? { year: "numeric" } : { day: "numeric", month: "short" });
+  for (let k = 0; k < 5; k++) { const i = Math.round(k * (pts.length - 1) / 4); g += `<text class="axis" x="${x(i)}" y="${h - 2}" text-anchor="${k === 0 ? "start" : k === 4 ? "end" : "middle"}">${label(pts[i][0])}</text>`; }
+  if (c.prev != null) g += `<line x1="0" x2="${pw}" y1="${y(c.prev)}" y2="${y(c.prev)}" stroke="var(--faint)" stroke-dasharray="3 4"/>`;
+  let mark = `<circle cx="${x(pts.length - 1)}" cy="${y(last)}" r="3" fill="${col}"/>
+    <rect x="${pw + 3}" y="${y(last) - 8}" width="${padR - 3}" height="16" rx="4" fill="${col}"/><text x="${pw + 6}" y="${y(last) + 3.5}" font-size="9.5" font-weight="600" fill="var(--bg)">${priceText(last, places(last) === 5 ? 5 : d)}</text>`;
+  if (hover != null) {
+    const p = pts[hover];
+    mark += `<line x1="${x(hover)}" x2="${x(hover)}" y1="0" y2="${h - padB}" stroke="var(--muted)" stroke-width="1"/><circle cx="${x(hover)}" cy="${y(p[1])}" r="3.5" fill="var(--bg)" stroke="var(--text)" stroke-width="1.5"/>`;
+    const when = new Date(p[0]).toLocaleString([], c.span === "1d" || c.span === "5d" ? { weekday: "short", hour: "2-digit", minute: "2-digit", hourCycle: "h23" } : { day: "numeric", month: "short", year: "numeric" });
+    $("#read").innerHTML = `${when} <b style="color:var(--text)">${priceText(p[1])}</b> <span class="${tone(pct(p[1], base))}">${pctText(pct(p[1], base))}</span>`;
+  } else {
+    $("#read").innerHTML = c.prev != null ? "Dashed line: previous close" : `<span class="${tone(pct(last, base))}">${pctText(pct(last, base))}</span> over the period`;
+  }
+  el.innerHTML = `<svg width="${w}" height="${h}"><defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="${col}" stop-opacity=".22"/><stop offset="1" stop-color="${col}" stop-opacity="0"/></linearGradient></defs>
+    ${g}<path d="${line}L${x(pts.length - 1)} ${h - padB}L0 ${h - padB}Z" fill="url(#fade)"/><path d="${line}" fill="none" stroke="${col}" stroke-width="1.6" stroke-linejoin="round"/>${mark}</svg>`;
+  el._x = x;
+}
+$("#chart").addEventListener("mousemove", e => {
+  const c = S.chart, el = $("#chart");
+  if (!c || c.points.length < 2 || !el._x) return;
+  const px = e.clientX - el.getBoundingClientRect().left;
+  let best = 0, gap = Infinity;
+  for (let i = 0; i < c.points.length; i++) { const g = Math.abs(el._x(i) - px); if (g < gap) { gap = g; best = i; } }
+  drawChart(best);
+});
+$("#chart").addEventListener("mouseleave", () => drawChart());
+new ResizeObserver(() => drawChart()).observe($("#chart"));
+
+// ---- The majors against each other ----------------------------------------------
+// One unit of a currency in dollars, now and at the previous close.
+function inDollars(c) {
+  if (c === "USD") return [1, 1];
+  const direct = S.quotes[c + "USD"], inverse = S.quotes["USD" + c];
+  if (direct && direct.p && direct.prev) return [direct.p, direct.prev];
+  if (inverse && inverse.p && inverse.prev) return [1 / inverse.p, 1 / inverse.prev];
+  return null;
+}
+function majors() {
+  const usd = Object.fromEntries(CCY.map(c => [c, inDollars(c)]));
+  const move = (a, b) => usd[a] && usd[b] ? ((usd[a][0] / usd[b][0]) / (usd[a][1] / usd[b][1]) - 1) * 100 : null;
+  const shade = v => v == null ? "transparent" : `color-mix(in srgb, var(--${v >= 0 ? "up" : "down"}) ${Math.round(Math.min(1, Math.abs(v) / 0.8) * 46 + 6)}%, transparent)`;
+  let t = "<tr><th></th>" + CCY.map(c => `<th>${c}</th>`).join("") + "</tr>";
+  for (const a of CCY) {
+    t += `<tr><th>${a}</th>` + CCY.map(b => {
+      if (a === b) return '<td class="self">·</td>';
+      const v = move(a, b);
+      const rate = usd[a] && usd[b] ? usd[a][0] / usd[b][0] : null;
+      return `<td data-pair="${a + b}" class="${a + b === S.selected ? "sel" : ""}" style="background:${shade(v)}" title="${a}/${b} ${rate ? priceText(rate) : ""}">${v == null ? "" : (v > 0 ? "+" : v < 0 ? "−" : "") + Math.abs(v).toFixed(2)}</td>`;
+    }).join("") + "</tr>";
+  }
+  $("#matrix").innerHTML = t;
+  const rows = CCY.map(a => { const vs = CCY.filter(b => b !== a).map(b => move(a, b)).filter(v => v != null); return [a, vs.length ? vs.reduce((s, v) => s + v, 0) / vs.length : null]; })
+    .sort((p, q) => (q[1] ?? -9) - (p[1] ?? -9));
+  const top = Math.max(0.1, ...rows.map(r => Math.abs(r[1] || 0)));
+  $("#strength").innerHTML = rows.map(([c, v]) => {
+    const wd = v == null ? 0 : Math.abs(v) / top * 50;
+    return `<div class="str" title="${esc(NAMES[c])}: average move against the other majors"><b>${c}</b><div class="bar"><i style="${v >= 0 ? "left:50%" : "right:50%"};width:${wd}%;background:var(--${v >= 0 ? "up" : "down"})"></i></div><span class="v ${tone(v)}">${pctText(v)}</span></div>`;
+  }).join("");
+}
+let majorsDue = 0;
+function majorsSoon() { if (!majorsDue) majorsDue = setTimeout(() => { majorsDue = 0; majors(); }, 1000); }
+
+// ---- Putting it together ----------------------------------------------------------
+function foot() {
+  const st = S.status || {}, live = S.online && st.stream === "live";
+  $("#live").classList.toggle("off", !live);
+  const n = Object.keys(S.rows).length;
+  $("#foot").textContent = !S.online ? "The app is not answering. Trying again…"
+    : st.error ? st.error
+    : live ? `Streaming ${n} pairs` + (S.lastTick ? `, last tick ${clock(S.lastTick, true)}` : "")
+    : "Reconnecting to the rate stream. Rates still refresh every 30 seconds";
+}
+async function load() {
+  const r = await fetch("/state.json"), d = await r.json();
+  const moved = d.selected !== S.selected;
+  Object.assign(S, { groups: d.groups, quotes: d.quotes, bench: d.bench, selected: d.selected, status: d.status });
+  board(); bench(); majors(); detail(); foot();
+  if (moved || !S.chart) loadChart();
+}
+function choose(pair) {
+  if (pair === S.selected) return;
+  const before = S.selected;
+  S.selected = pair; S.chart = null; $("#chart").innerHTML = "";
+  row(before); row(pair); detail(); majors(); loadChart();
+}
+function pick(pair) { choose(pair); post("/select", { pair }).catch(() => {}); }
+
+$("#spans").innerHTML = SPANS.map(([k, n]) => `<button class="chip" type="button" data-span="${k}" aria-pressed="${k === S.span}">${n}</button>`).join("");
+$("#spans").addEventListener("click", e => {
+  const b = e.target.closest("[data-span]"); if (!b) return;
+  S.span = b.dataset.span;
+  for (const c of $("#spans").children) c.setAttribute("aria-pressed", c === b);
+  loadChart();
+});
+$("#board").addEventListener("click", e => {
+  const x = e.target.closest(".x"), el = e.target.closest(".rate[data-pair]");
+  if (x && el) { post("/pairs", { op: "remove", pair: el.dataset.pair }).catch(() => {}); return; }
+  if (el) pick(el.dataset.pair);
+});
+$("#board").addEventListener("keydown", e => {
+  const el = e.target.closest(".rate[data-pair]");
+  if (el && e.target === el && (e.key === "Enter" || e.key === " ")) { e.preventDefault(); pick(el.dataset.pair); }
+});
+$("#board").addEventListener("submit", async e => {
+  e.preventDefault();
+  const why = $("#why"); why.textContent = "Looking for the rate…";
+  try { await post("/pairs", { op: "add", pair: $("#newpair").value, group: $("#newgroup").value }); }
+  catch (err) { why.textContent = err.message; }
+});
+$("#matrix").addEventListener("click", e => { const td = e.target.closest("td[data-pair]"); if (td) pick(td.dataset.pair); });
+document.addEventListener("keydown", e => {
+  if (/INPUT|SELECT|TEXTAREA/.test(e.target.tagName) || (e.key !== "ArrowDown" && e.key !== "ArrowUp")) return;
+  const order = S.groups.flatMap(g => g.pairs), i = order.indexOf(S.selected);
+  const next = order[Math.min(order.length - 1, Math.max(0, i + (e.key === "ArrowDown" ? 1 : -1)))];
+  if (next) { e.preventDefault(); pick(next); S.rows[next].scrollIntoView({ block: "nearest" }); }
+});
+$("#amount").addEventListener("input", convert);
+$("#swap").addEventListener("click", () => { S.flip = !S.flip; convert(); });
+
+follow({
+  open() { S.online = true; load().catch(() => {}); },
+  lost() { S.online = false; foot(); },
+  tick(m) {
+    const q = S.quotes[m.s] || (S.quotes[m.s] = {});
+    const dir = q.p == null ? 0 : Math.sign(m.p - q.p);
+    q.p = m.p; q.ts = m.ts;
+    if (q.hi != null) { q.hi = Math.max(q.hi, m.p); q.lo = Math.min(q.lo, m.p); }
+    S.lastTick = Date.now(); S.status.stream = "live";
+    if (S.rows[m.s]) { row(m.s); flash(S.rows[m.s].children[1], dir); }
+    if (m.s === S.selected) {
+      detail(); flash($("#dprice"), dir);
+      const c = S.chart;
+      if (c && c.pair === m.s && c.span === "1d" && c.points.length) {
+        const last = c.points[c.points.length - 1];
+        if (m.ts - last[0] > 5 * 60000) c.points.push([m.ts, m.p]); else last[1] = m.p;
+        drawChart();
+      }
+    }
+    if (S.bench.some(b => b.key === m.s)) bench();
+    majorsSoon(); foot();
+  },
+  quotes() { load().catch(() => {}); },
+  config() { load().catch(() => {}); },
+  select(m) { choose(m.pair); if (!S.quotes[m.pair]) setTimeout(() => load().catch(() => {}), 2500); },
+});
+sessions();
+setInterval(sessions, 30000);
+setInterval(() => { if (S.span === "1d") loadChart(); foot(); }, 60000);
+</script>
+</body>
+</html>

@@ -1,0 +1,26 @@
+┌ Deyta Training ──────────────────────────────────────────────────────────────┐
+│┌ Projects & runs ───────┐┌ Training curves ─────────────────────────────────┐│
+││ Opening Ticket router… ││Loading training runs…                            ││
+││Deyta URL proved.example││                                                  ││
+││[ Connect ] [ Refresh ] ││                                                  ││
+││[x] Graphical dashboard ││                                                  ││
+││[x] Smooth loss & speed ││                                                  ││
+││                        ││                                                  ││
+││┌ Projects ────────────┐││                                                  ││
+│││Support assistant     │││                                                  ││
+│││Ticket router         │││                                                  ││
+│││                      ││└──────────────────────────────────────────────────┘│
+│││                      ││┌ Evaluation & run details ────────────────────────┐│
+│││                      │││ Dev trend │ Eval results │ GPU & cost            ││
+│││                      │││Open a project to see its training summary.       ││
+│││                      │││                                                  ││
+│││                      │││                                                  ││
+│││                      │││                                                  ││
+│││                      │││                                                  ││
+│││                      │││                                                  ││
+││└──────────────────────┘││                                                  ││
+│└────────────────────────┘└──────────────────────────────────────────────────┘│
+└──────────────────────────────────────────────────────────────────────────────┘
+Connecting… · Tab: focus · Enter: open run · ←/→: tabs
+--- focus: projects
+--- projects: row prj_router selected

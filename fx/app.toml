@@ -1,0 +1,17 @@
+# Live exchange rates: a board of pairs, a chart of the selected one, and
+# the majors against each other. Its companion, local.fx-news, shows the
+# news for the pair selected here. The pairs are kept in
+# ~/.config/dreamer-fx/config.json, which the app writes with its defaults
+# the first time it runs.
+schema_version = 2
+id = "local.fx"
+version = "0.2.2"
+title = "FX"
+capabilities = ["process"]
+
+[process]
+command = ["python3", "fx.py"]
+
+# The app's pages, which fx.py serves on the loopback address.
+[web]
+url = "http://127.0.0.1:47614"

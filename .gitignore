@@ -1,0 +1,5 @@
+# Built from app.ts each time an app is checked or installed.
+build/
+node_modules/
+__pycache__/
+.DS_Store

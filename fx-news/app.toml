@@ -1,0 +1,14 @@
+# Headlines and the economic calendar for the pair selected in local.fx.
+# It runs that app's program, so local.fx must be installed too.
+schema_version = 2
+id = "local.fx-news"
+version = "0.1.2"
+title = "FX news"
+capabilities = ["process"]
+
+[process]
+command = ["python3", "news.py"]
+
+# The page, which the program serves on the loopback address.
+[web]
+url = "http://127.0.0.1:47615"

@@ -1,0 +1,556 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Sidebar</title>
+<style>
+  :root {
+    color-scheme: dark light;
+    --bg: #101216; --card: #171a20; --line: #252932;
+    --text: #e8eaee; --muted: #8b93a1; --faint: #5b6270;
+    --up: #3ecf8e; --down: #f2637a; --warm: #f5a742; --cool: #6aa9ff;
+    --a: #d98a5f; --o: #5fb3a3;
+  }
+  @media (prefers-color-scheme: light) {
+    :root {
+      --bg: #f6f7f9; --card: #ffffff; --line: #e4e7ec;
+      --text: #171a20; --muted: #667085; --faint: #98a2b3;
+      --up: #12a05c; --down: #d83a55; --warm: #d9822b; --cool: #2f7de1;
+      --a: #c4683a; --o: #2f8f7f;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; background: var(--bg); color: var(--text); }
+  body {
+    font: 12px/1.35 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+    padding: 10px 10px 14px; -webkit-font-smoothing: antialiased;
+    font-variant-numeric: tabular-nums;
+  }
+  h2 {
+    margin: 14px 2px 6px; font-size: 10px; font-weight: 600; letter-spacing: .09em;
+    text-transform: uppercase; color: var(--muted); display: flex; justify-content: space-between;
+  }
+  h2 span { font-weight: 500; letter-spacing: .02em; text-transform: none; color: var(--faint); }
+  .fold {
+    display: flex; align-items: center; gap: 5px; background: none; border: 0; padding: 0; margin: 0; cursor: pointer;
+    font: inherit; letter-spacing: inherit; text-transform: inherit; color: inherit;
+  }
+  .fold:hover { color: var(--text); }
+  .fold svg { transition: transform .15s ease; }
+  section.folded .fold svg { transform: rotate(-90deg); }
+  section.folded .card { display: none; }
+  section.folded h2 { margin-bottom: 0; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; overflow: hidden; }
+  .row { display: grid; align-items: center; gap: 8px; padding: 7px 10px; }
+  .row + .row { border-top: 1px solid var(--line); }
+  .muted { color: var(--muted); } .faint { color: var(--faint); }
+  .name { font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .sub { font-size: 10.5px; color: var(--muted); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .num { text-align: right; font-weight: 600; }
+  svg { display: block; overflow: visible; }
+
+  .quote { grid-template-columns: minmax(52px, 0.9fr) minmax(40px, 1.4fr) auto 56px; }
+  .pill { justify-self: end; font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 99px; }
+  .pill.up { color: var(--up); background: color-mix(in srgb, var(--up) 14%, transparent); }
+  .pill.down { color: var(--down); background: color-mix(in srgb, var(--down) 14%, transparent); }
+
+  .place { grid-template-columns: 26px minmax(60px, 1fr) minmax(40px, 1fr) auto; }
+  .place .icon { color: var(--muted); }
+  .place .icon.sun { color: var(--warm); } .place .icon.wet { color: var(--cool); }
+  .temp { font-size: 17px; font-weight: 600; line-height: 1; text-align: right; letter-spacing: -.02em; }
+  .range { font-size: 10px; color: var(--muted); text-align: right; margin-top: 2px; }
+
+  .tiles { display: grid; grid-template-columns: 1fr 1fr; }
+  .tile { padding: 9px 10px; min-width: 0; }
+  .tile + .tile { border-left: 1px solid var(--line); }
+  .tile .who { display: flex; align-items: center; gap: 5px; font-size: 10.5px; color: var(--muted); }
+  .dot { width: 7px; height: 7px; border-radius: 2px; flex: none; }
+  .tile .big { font-size: 19px; font-weight: 600; letter-spacing: -.02em; margin-top: 2px; }
+  .tile .why { font-size: 10.5px; color: var(--muted); margin-top: 3px; white-space: normal; }
+  .chart { padding: 8px 10px 6px; border-top: 1px solid var(--line); }
+  .axis { font-size: 9px; fill: var(--faint); }
+  .run { grid-template-columns: 10px minmax(0, 1fr) auto; }
+  .state { width: 8px; height: 8px; border-radius: 99px; background: var(--faint); }
+  .state.working, .state.active { background: var(--up); animation: pulse 1.6s ease-in-out infinite; }
+  .state.running { background: var(--cool); }
+  .state.waiting_for_permission, .state.permission { background: var(--warm); animation: pulse 1s ease-in-out infinite; }
+  .state.idle, .state.turn_end, .state.notification { background: var(--warm); }
+  .state.stale { background: var(--down); }
+  .state.ended { background: var(--faint); }
+  @keyframes pulse { 50% { opacity: .35; } }
+  .note { grid-template-columns: 10px minmax(0, 1fr) auto; align-items: start; }
+  .note .state { margin-top: 4px; }
+  .note .say { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+  .ask { background: color-mix(in srgb, var(--warm) 10%, transparent); }
+  .small { font-size: 10px; color: var(--faint); white-space: nowrap; }
+  section[hidden], #main[hidden], form[hidden] { display: none; }
+  section:first-child h2 { margin-top: 2px; }
+  .limit { margin-top: 7px; }
+  .stat { font-size: 14px; font-weight: 600; letter-spacing: -.01em; line-height: 1.25; }
+  .limit .meter { height: 4px; }
+  .foot {
+    position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; display: flex; align-items: center; gap: 7px;
+    padding: 6px 12px; font-size: 10px; letter-spacing: .02em; color: var(--muted);
+    background: color-mix(in srgb, var(--card) 88%, transparent); backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px); border-top: 1px solid var(--line);
+  }
+  .foot #foot { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .foot .link { display: flex; padding: 2px; }
+  .live { width: 6px; height: 6px; border-radius: 99px; background: var(--up); flex: none; }
+  .live.off { background: var(--warm); animation: pulse 1s ease-in-out infinite; }
+  #main { padding-bottom: 30px; }
+  button, input, select { font: inherit; color: inherit; }
+  .link { background: none; border: 0; padding: 2px 0; color: var(--muted); cursor: pointer; }
+  .link:hover { color: var(--text); }
+  .add { margin: 6px 2px 0; color: var(--cool); }
+  .opt { grid-template-columns: 1fr auto; }
+  .opt3 { grid-template-columns: auto 70px 1fr; }
+  .pair { grid-template-columns: 1fr 1fr auto; }
+  .one { grid-template-columns: 1fr auto; }
+  .order { grid-template-columns: auto 1fr auto auto; }
+  input[type=text], input[type=number], select {
+    width: 100%; min-width: 0; background: var(--bg); border: 1px solid var(--line); border-radius: 6px; padding: 3px 6px; outline: none;
+  }
+  input[type=number] { width: 56px; } select { width: auto; }
+  input:focus, select:focus { border-color: var(--cool); }
+  input[type=checkbox] { accent-color: var(--cool); margin: 0; }
+  .x { background: none; border: 0; color: var(--faint); cursor: pointer; padding: 0 4px; font-size: 14px; line-height: 1; }
+  .x:hover { color: var(--down); } .x:disabled { opacity: .3; cursor: default; }
+  .actions { display: flex; justify-content: flex-end; align-items: center; gap: 6px; margin-top: 14px; }
+  .actions .sub { flex: 1; color: var(--down); white-space: normal; }
+  .btn { border: 1px solid var(--line); background: var(--card); border-radius: 7px; padding: 4px 12px; cursor: pointer; }
+  .btn.primary { background: var(--cool); border-color: var(--cool); color: #fff; font-weight: 600; }
+  .meter { height: 5px; border-radius: 99px; background: var(--line); overflow: hidden; margin-top: 9px; }
+  .meter i { display: block; height: 100%; border-radius: 99px; background: var(--cool); }
+  .cores { display: flex; align-items: flex-end; gap: 2px; height: 22px; }
+  .cores i { flex: 1; min-height: 2px; border-radius: 1.5px; background: var(--cool); opacity: .85; }
+  .facts { grid-template-columns: 1fr auto; }
+  .model { grid-template-columns: minmax(0, 1.3fr) minmax(30px, 1fr) auto; padding: 5px 10px; }
+  .model .meter { margin: 0; height: 4px; }
+  .model + .model { border-top: 0; }
+  .wait { padding: 10px; color: var(--muted); }
+</style>
+</head>
+<body>
+<div id="main">
+<section id="sec-agents" hidden><h2><button type="button" class="fold" data-fold="agents" title="Collapse or expand" aria-label="Collapse or expand"><svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>Agents</button> <span id="agents-note"></span></h2><div class="card" id="agents"></div></section>
+<section id="sec-machine" hidden><h2><button type="button" class="fold" data-fold="machine" title="Collapse or expand" aria-label="Collapse or expand"><svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>Machine</button> <span id="machine-note"></span></h2><div class="card" id="machine"><div class="wait">Reading…</div></div></section>
+<section id="sec-markets"None><h2><button type="button" class="fold" data-fold="markets" title="Collapse or expand" aria-label="Collapse or expand"><svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>Markets</button> <span id="markets-note"></span></h2><div class="card" id="markets"><div class="wait">Reading…</div></div></section>
+<section id="sec-weather"None><h2><button type="button" class="fold" data-fold="weather" title="Collapse or expand" aria-label="Collapse or expand"><svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>Weather</button> <span id="weather-note"></span></h2><div class="card" id="weather"><div class="wait">Reading…</div></div></section>
+<section id="sec-spend"None><h2><button type="button" class="fold" data-fold="spend" title="Collapse or expand" aria-label="Collapse or expand"><svg viewBox="0 0 12 12" width="9" height="9" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M3 4.5l3 3 3-3"/></svg>API usage</button> <span id="spend-note"></span></h2><div class="card" id="spend"><div class="wait">Reading…</div></div></section>
+<div class="foot"><span class="live" id="live"></span><span id="foot"></span><button class="link" id="open-settings" title="Settings" aria-label="Settings"><svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h8M16 18h4"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="14" cy="18" r="2"/></svg></button></div>
+</div>
+
+<form id="settings" hidden>
+  <h2>Appearance</h2>
+  <div class="card">
+    <label class="row opt"><span>Text size</span><select id="set-size"><option value="70">70%</option><option value="80">80%</option><option value="90">90%</option><option value="100">100%</option><option value="110">110%</option><option value="125">125%</option></select></label>
+  </div>
+  <h2>Sections <span>shown top to bottom</span></h2>
+  <div class="card" id="set-sections"></div>
+  <h2>Tickers <span>Yahoo Finance symbols</span></h2>
+  <div class="card" id="set-tickers"></div>
+  <button type="button" class="link add" data-add="ticker">+ Add ticker</button>
+  <h2>Weather</h2>
+  <div class="card">
+    <label class="row opt"><span>This location</span><input type="checkbox" id="set-here"></label>
+    <label class="row opt"><span>Unit</span><select id="set-unit"><option value="celsius">°C</option><option value="fahrenheit">°F</option></select></label>
+    <div id="set-places"></div>
+  </div>
+  <button type="button" class="link add" data-add="place">+ Add place</button>
+  <h2>API spend <span>key: environment variable</span></h2>
+  <div class="card">
+    <label class="row opt3"><input type="checkbox" id="set-anthropic"><span>Anthropic</span><input type="text" id="set-anthropic-key" spellcheck="false"></label>
+    <label class="row opt3"><input type="checkbox" id="set-openai"><span>OpenAI</span><input type="text" id="set-openai-key" spellcheck="false"></label>
+  </div>
+  <h2>Agents</h2>
+  <div class="card">
+    <label class="row opt"><span>Account usage</span><input type="checkbox" id="set-accounts"></label>
+    <label class="row opt"><span>Notifications listed</span><input type="number" id="set-notes" min="0" max="30"></label>
+  </div>
+  <div class="actions"><span class="sub" id="set-error"></span><button type="button" class="btn" id="cancel-settings">Cancel</button><button type="submit" class="btn primary">Save</button></div>
+</form>
+
+<script>
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const money = (n, d = 2) => "$" + n.toLocaleString("en-US", { minimumFractionDigits: d, maximumFractionDigits: d });
+
+// A smooth line through the points (Catmull-Rom as cubic Béziers).
+function curve(pts) {
+  if (pts.length < 2) return "";
+  let d = `M${pts[0][0].toFixed(1)},${pts[0][1].toFixed(1)}`;
+  for (let i = 0; i < pts.length - 1; i++) {
+    const p0 = pts[i - 1] || pts[i], p1 = pts[i], p2 = pts[i + 1], p3 = pts[i + 2] || p2;
+    const t = 0.18;
+    d += `C${(p1[0] + (p2[0] - p0[0]) * t).toFixed(1)},${(p1[1] + (p2[1] - p0[1]) * t).toFixed(1)} ` +
+         `${(p2[0] - (p3[0] - p1[0]) * t).toFixed(1)},${(p2[1] - (p3[1] - p1[1]) * t).toFixed(1)} ` +
+         `${p2[0].toFixed(1)},${p2[1].toFixed(1)}`;
+  }
+  return d;
+}
+
+// A sparkline: the line, a soft fill under it, an optional dashed
+// baseline, and a dot at `mark` (the last point unless given).
+let sparks = 0;
+function spark(values, { color, base = null, mark = null, w = 120, h = 26, span = null } = {}) {
+  values = (values || []).filter((v) => v != null);
+  if (values.length < 2) return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}"></svg>`;
+  let lo = Math.min(...values, base ?? Infinity), hi = Math.max(...values, base ?? -Infinity);
+  if (hi === lo) { hi += 1; lo -= 1; }
+  const n = span || values.length, pad = 3;
+  const x = (i) => (i / (n - 1)) * w, y = (v) => pad + (1 - (v - lo) / (hi - lo)) * (h - 2 * pad);
+  const pts = values.map((v, i) => [x(i), y(v)]);
+  const line = curve(pts), id = "g" + sparks++;
+  const at = pts[Math.min(mark ?? pts.length - 1, pts.length - 1)];
+  const last = pts[pts.length - 1];
+  return `<svg viewBox="0 0 ${w} ${h}" width="100%" height="${h}" preserveAspectRatio="none">
+    <defs><linearGradient id="${id}" x1="0" y1="0" x2="0" y2="1">
+      <stop offset="0" stop-color="${color}" stop-opacity=".28"/><stop offset="1" stop-color="${color}" stop-opacity="0"/>
+    </linearGradient></defs>
+    <path d="${line}L${last[0].toFixed(1)},${h} L0,${h}Z" fill="url(#${id})"/>
+    ${base == null ? "" : `<line x1="0" x2="${w}" y1="${y(base).toFixed(1)}" y2="${y(base).toFixed(1)}" stroke="var(--faint)" stroke-width="1" stroke-dasharray="2 3" vector-effect="non-scaling-stroke"/>`}
+    <path d="${line}" fill="none" stroke="${color}" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>
+    <circle cx="${at[0].toFixed(1)}" cy="${at[1].toFixed(1)}" r="2.2" fill="${color}"/>
+  </svg>`;
+}
+
+// Weather icons, drawn as strokes in the current colour.
+const CLOUD = '<path d="M7 18h9.5a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 6.6 11.1 3.5 3.5 0 0 0 7 18z"/>';
+const HIGH_CLOUD = '<path d="M7 15h9.5a4 4 0 0 0 .6-7.95A5.5 5.5 0 0 0 6.6 8.1 3.5 3.5 0 0 0 7 15z"/>';
+const SUN = '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6l1.4 1.4M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>';
+const MOON = '<path d="M19 14.5A7.5 7.5 0 0 1 9.5 5a7.5 7.5 0 1 0 9.5 9.5z"/>';
+const PART_SUN = '<circle cx="8.5" cy="8" r="3"/><path d="M8.5 2.5v1.2M3 8h1.2M4.6 4.1l.9.9M12.4 4.1l-.9.9"/><path d="M9 19h8a3.5 3.5 0 0 0 .5-6.96A4.8 4.8 0 0 0 8.6 13 3 3 0 0 0 9 19z"/>';
+const PART_MOON = '<path d="M11.5 6.5A4 4 0 0 1 6.5 3a4 4 0 1 0 5 3.5z"/><path d="M9 19h8a3.5 3.5 0 0 0 .5-6.96A4.8 4.8 0 0 0 8.6 13 3 3 0 0 0 9 19z"/>';
+const ICON = {
+  "clear": (n) => [n ? MOON : SUN, n ? "" : "sun"],
+  "some cloud": (n) => [n ? PART_MOON : PART_SUN, n ? "" : "sun"],
+  "overcast": () => [CLOUD, ""],
+  "fog": () => [HIGH_CLOUD + '<path d="M5 18.5h14M7 21.5h10"/>', ""],
+  "drizzle": () => [HIGH_CLOUD + '<path d="M9 18.5v1M12 18.5v1M15 18.5v1"/>', "wet"],
+  "rain": () => [HIGH_CLOUD + '<path d="M9 17.5l-1 3.5M12.5 17.5l-1 3.5M16 17.5l-1 3.5"/>', "wet"],
+  "showers": () => [HIGH_CLOUD + '<path d="M9 17.5l-1 3.5M12.5 17.5l-1 3.5M16 17.5l-1 3.5"/>', "wet"],
+  "snow": () => [HIGH_CLOUD + '<path d="M8.5 18.5h.01M12 18.5h.01M15.5 18.5h.01M10.2 21.5h.01M13.8 21.5h.01" stroke-width="2.2"/>', "wet"],
+  "snow showers": () => [HIGH_CLOUD + '<path d="M8.5 18.5h.01M12 18.5h.01M15.5 18.5h.01M10.2 21.5h.01M13.8 21.5h.01" stroke-width="2.2"/>', "wet"],
+  "thunderstorm": () => [HIGH_CLOUD + '<path d="M12.5 16.5l-2.5 3.5h3l-1.5 3"/>', "sun"],
+};
+function icon(sky, night) {
+  const [body, tone] = (ICON[sky] || ICON["overcast"])(night);
+  return `<svg class="icon ${tone}" viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
+}
+
+const STATE = { working: "Working", active: "Active", running: "Running", idle: "Waiting for you",
+  waiting_for_permission: "Needs permission", ended: "Ended", stale: "Stale" };
+const KIND = { notification: "Says", permission: "Needs permission", turn_end: "Finished its turn", ended: "Ended", stale: "Stale" };
+function ago(ms) {
+  const m = Math.max(0, Math.round(ms / 60000));
+  if (m < 1) return "now";
+  if (m < 60) return m + "m";
+  if (m < 60 * 48) return Math.round(m / 60) + "h";
+  return Math.round(m / 1440) + "d";
+}
+// What each agent's own login used this month.
+function until(ms) {
+  const m = Math.max(0, Math.round(ms / 60000));
+  if (m < 60) return m + "m";
+  if (m < 60 * 24) return Math.floor(m / 60) + "h " + (m % 60) + "m";
+  return Math.floor(m / 1440) + "d " + Math.floor((m % 1440) / 60) + "h";
+}
+function accounts(acc) {
+  const rows = (acc || {}).rows;
+  if (!rows || !rows.length) return "";
+  const now = acc.now;
+  const stat = (label, n) => `<div><div class="small">${label}</div><div class="stat">${n ? count(n) : '<span class="faint">—</span>'}</div></div>`;
+  return `<div class="row"><div class="sub" style="display:flex;justify-content:space-between"><span>Account usage</span><span class="faint">output tokens</span></div></div>` +
+    rows.map((r) => {
+      let limits = (r.limits || []).map((l) => `<div class="limit">
+        <div class="sub" style="display:flex;justify-content:space-between"><span>${esc(l.label)} limit</span>
+          <span><b style="color:var(--text)">${Math.round(l.used)}%</b>${l.resets_ms ? " · resets in " + until(l.resets_ms - now) : ""}</span></div>
+        <div class="meter" style="margin-top:3px"><i style="width:${Math.min(100, l.used).toFixed(0)}%;background:${heat(l.used / 100)}"></i></div></div>`).join("");
+      if (limits && r.limits_at_ms && now - r.limits_at_ms > 15 * 60000) limits += `<div class="small" style="margin-top:4px">as of ${ago(now - r.limits_at_ms)} ago</div>`;
+      if (!limits && r.id === "claude") limits = `<div class="small" style="margin-top:6px;white-space:normal">${r.limits_known ? "No current plan limits reported." : "5-hour and weekly limits: not connected yet."}</div>`;
+      const top = Math.max(...(r.week_days || [0]), 1);
+      const bars = `<div class="cores" style="height:20px">${(r.week_days || []).map((n, i, all) =>
+        `<i title="${count(n)}" style="height:${Math.max(6, n / top * 100).toFixed(0)}%;background:var(--cool);opacity:${i === all.length - 1 ? 1 : .5}"></i>`).join("")}</div>`;
+      const sub = r.turns ? `${count(r.turns)} ${r.unit || "turns"} this month${(r.models || []).length ? " · " + esc(r.models[0][0]) : ""}` : "Not used this month";
+      return `<div class="row" style="display:block;border-top:0;padding-top:3px">
+        <div class="name">${esc(r.name)}</div><div class="sub">${sub}</div>
+        <div style="display:grid;grid-template-columns:1fr 1fr 1fr minmax(44px,1fr);gap:8px;align-items:end;margin-top:6px">
+          ${stat("Today", r.today)}${stat("7 days", r.week)}${stat("Month", r.output)}${bars}
+        </div>${limits}</div>`;
+    }).join("");
+}
+
+function agents(a) {
+  const runs = a.runs || [], asks = a.approvals || [], notes = a.notifications || [];
+  let out = asks.map((q) => `<div class="row note ask"><span class="state permission"></span>
+      <div style="min-width:0"><div class="name">Approval needed</div><div class="sub say">${esc(q.action)}</div></div>
+      <div class="small">${esc(q.requester)}</div></div>`).join("");
+  out += runs.map((r) => {
+    const where = (r.cwd || "").split("/").filter(Boolean).pop() || r.provider;
+    const st = r.status || { label: STATE[r.state] || r.state, tone: r.state, detail: "" };
+    const wants = st.tone === "permission" || st.tone === "idle";
+    const place = [r.provider, r.pane != null ? "%" + r.pane : "", r.host || ""].filter(Boolean).join(" · ");
+    return `<div class="row run${st.tone === "permission" ? " ask" : ""}"><span class="state ${esc(st.tone)}"></span>
+      <div style="min-width:0"><div class="name">${esc(where)} <span class="sub" style="font-weight:400">${esc(place)}</span></div>
+        <div class="sub"${wants ? ' style="color:var(--text)"' : ""}>${esc(st.label)}${st.detail ? " · " + esc(st.detail) : ""}</div></div>
+      <div class="small">${st.since ? ago(a.now - st.since) : Math.round((r.cpu_permille || 0) / 10) + "% cpu"}</div></div>`;
+  }).join("");
+  if (notes.length) {
+    out += `<div class="row"><div class="sub faint">Earlier</div></div>` + notes.map((n) => `<div class="row note" style="border-top:0;padding-top:2px"><span class="state ${esc(n.kind)}"></span>
+      <div style="min-width:0"><div class="sub say"><b style="color:var(--text)">${esc(n.harness)}${n.pane != null ? " %" + n.pane : ""}</b> ${esc(n.text || KIND[n.kind] || n.kind)}</div></div>
+      <div class="small">${ago(a.now - n.time_unix_ms)}</div></div>`).join("");
+  }
+  return out || '<div class="wait">No agents are running.</div>';
+}
+
+const heat = (x) => x >= 0.85 ? "var(--down)" : x >= 0.6 ? "var(--warm)" : "var(--cool)";
+function machine(m) {
+  const gib = (b) => (b / 1073741824).toFixed(b >= 107374182400 ? 0 : 1);
+  const cpu = m.cpu || 0, mem = m.memory_total ? m.memory_used / m.memory_total : 0;
+  const d = Math.floor((m.uptime_s || 0) / 86400), hr = Math.floor(((m.uptime_s || 0) % 86400) / 3600);
+  const hist = (m.history || []).length > 1 ? m.history : [cpu, cpu];
+  return `<div class="tiles">
+    <div class="tile"><div class="who">CPU · ${(m.cores || []).length} cores</div>
+      <div class="big">${Math.round(cpu * 100)}%</div>
+      <div style="margin-top:4px">${spark(hist.concat([1, 0]).slice(0, hist.length), { color: heat(cpu), h: 22 })}</div></div>
+    <div class="tile"><div class="who">Memory</div>
+      <div class="big">${Math.round(mem * 100)}%</div>
+      <div class="sub">${gib(m.memory_used || 0)} of ${gib(m.memory_total || 0)} GiB</div>
+      <div class="meter"><i style="width:${(mem * 100).toFixed(1)}%;background:${heat(mem)}"></i></div></div>
+  </div>
+  ${(m.cores || []).length ? `<div class="chart"><div class="cores">${m.cores.map((c) => `<i style="height:${Math.max(4, c * 100).toFixed(0)}%;background:${heat(c)}"></i>`).join("")}</div></div>` : ""}
+  <div class="row facts" style="border-top:1px solid var(--line)"><div class="sub">Load ${(m.load || []).map((x) => (x ?? 0).toFixed(2)).join(" · ")}</div><div class="small">up ${d ? d + "d " : ""}${hr}h</div></div>`;
+}
+
+function markets(rows) {
+  if (!rows) return '<div class="wait">Reading…</div>';
+  return rows.map((q) => {
+    const color = q.up === false ? "var(--down)" : "var(--up)";
+    return `<div class="row quote">
+      <div class="name">${esc(q.name)}</div>
+      <div>${spark(q.trend, { color, base: q.before })}</div>
+      <div class="num">${esc(q.price)}</div>
+      ${q.change ? `<div class="pill ${q.up === false ? "down" : "up"}">${esc(q.change)}</div>` : "<div></div>"}
+    </div>`;
+  }).join("");
+}
+
+function weather(rows, error) {
+  if (!rows) return `<div class="wait">${esc(error || "Reading…")}</div>`;
+  return rows.map((r) => {
+    if (r.low == null) {
+      return `<div class="row place"><div></div><div><div class="name">${esc(r.place)}</div><div class="sub">${esc(r.now)}</div></div><div></div><div></div></div>`;
+    }
+    const facts = [r.sky[0].toUpperCase() + r.sky.slice(1)];
+    if (r.rain != null && r.rain >= 20) facts.push(r.rain + "% rain");
+    if (r.wind != null && r.wind >= 20) facts.push(Math.round(r.wind) + " km/h");
+    return `<div class="row place">
+      ${icon(r.sky, r.night)}
+      <div style="min-width:0"><div class="name">${esc(r.place)}</div><div class="sub">${esc(facts.join(" · "))}</div></div>
+      <div>${spark(r.hours, { color: "var(--warm)", mark: r.hour, h: 24 })}</div>
+      <div><div class="temp">${esc(r.now)}</div><div class="range">${r.low}° / ${r.high}°</div></div>
+    </div>`;
+  }).join("");
+}
+
+const count = (n) => n >= 1e9 ? (n / 1e9).toFixed(2) + "B" : n >= 1e6 ? (n / 1e6).toFixed(n >= 1e7 ? 1 : 2) + "M"
+  : n >= 1e3 ? (n / 1e3).toFixed(n >= 1e4 ? 0 : 1) + "k" : String(Math.round(n));
+const TINT = { anthropic: "var(--a)", openai: "var(--o)" };
+function spend(rows, today) {
+  if (!rows) return '<div class="wait">Reading…</div>';
+  if (!rows.length) return '<div class="wait">No providers are shown.</div>';
+  const tiles = rows.map((r) => {
+    const head = `<div class="who"><span class="dot" style="background:${TINT[r.id] || "var(--muted)"}"></span>${esc(r.name)}</div>`;
+    if (!r.days) return `<div class="tile">${head}<div class="big faint">—</div><div class="why">${esc(r.why || "No data")}</div></div>`;
+    const total = r.days.reduce((s, d) => s + d[1], 0);
+    const now = r.days.filter((d) => d[0] >= today).reduce((s, d) => s + d[1], 0);
+    const u = r.usage;
+    const used = u ? `<div class="sub" style="margin-top:5px">${count(u.input)} in · ${count(u.output)} out</div>` +
+      (u.requests != null ? `<div class="sub">${count(u.requests)} requests</div>` : "") : "";
+    return `<div class="tile">${head}<div class="big">${money(total)}</div><div class="sub">${money(now)} today</div>${used}</div>`;
+  }).join("");
+
+  // Cost per day of the month, the providers stacked.
+  const have = rows.filter((r) => r.days && r.days.length);
+  let chart = "";
+  if (have.length) {
+    const first = new Date(today); first.setUTCDate(1);
+    const days = new Date(Date.UTC(first.getUTCFullYear(), first.getUTCMonth() + 1, 0)).getUTCDate();
+    const sums = Array.from({ length: days }, () => have.map(() => 0));
+    have.forEach((r, k) => r.days.forEach(([at, cost]) => {
+      const i = new Date(at).getUTCDate() - 1;
+      if (i >= 0 && i < days) sums[i][k] += cost;
+    }));
+    const top = Math.max(...sums.map((s) => s.reduce((a, b) => a + b, 0)), 0.01);
+    const w = 300, h = 64, gap = 2, bw = (w - gap * (days - 1)) / days;
+    let bars = "";
+    sums.forEach((s, i) => {
+      let y = h;
+      s.forEach((v, k) => {
+        if (v <= 0) return;
+        const bh = Math.max((v / top) * (h - 4), 1);
+        y -= bh;
+        bars += `<rect x="${(i * (bw + gap)).toFixed(1)}" y="${y.toFixed(1)}" width="${bw.toFixed(1)}" height="${bh.toFixed(1)}" rx="1.2" fill="${TINT[have[k].id]}"><title>${have[k].name}, day ${i + 1}: ${money(v)}</title></rect>`;
+      });
+      if (s.every((v) => v <= 0)) bars += `<rect x="${(i * (bw + gap)).toFixed(1)}" y="${h - 1}" width="${bw.toFixed(1)}" height="1" fill="var(--line)"/>`;
+    });
+    const ticks = [1, 8, 15, 22, days].map((d) => `<text class="axis" x="${((d - 0.5) * (bw + gap)).toFixed(1)}" y="${h + 11}" text-anchor="middle">${d}</text>`).join("");
+    chart = `<div class="chart">
+      <div class="sub" style="display:flex;justify-content:space-between;margin-bottom:4px"><span>Per day</span><span>peak ${money(top)}</span></div>
+      <svg viewBox="0 0 ${w} ${h + 13}" width="100%">${bars}${ticks}</svg></div>`;
+  }
+  // Tokens this month by model, the largest first.
+  const models = rows.flatMap((r) => ((r.usage || {}).models || []).map(([name, tokens]) => ({ id: r.id, name, tokens })))
+    .sort((a, b) => b.tokens - a.tokens).slice(0, 8);
+  let by = "";
+  if (models.length) {
+    const most = models[0].tokens || 1;
+    by = `<div class="chart" style="padding:8px 0 6px"><div class="sub" style="padding:0 10px 3px">Tokens by model</div>` +
+      models.map((m) => `<div class="row model"><div class="sub" style="color:var(--text)">${esc(m.name)}</div>
+        <div class="meter"><i style="width:${Math.max(2, m.tokens / most * 100).toFixed(1)}%;background:${TINT[m.id]}"></i></div>
+        <div class="small">${count(m.tokens)}</div></div>`).join("") + "</div>";
+  }
+  return `<div class="tiles">${tiles}</div>${chart}${by}`;
+}
+
+let before = "";
+async function draw() {
+  try {
+    const text = await (await fetch("/data.json", { cache: "no-store" })).text();
+    if (text === before) return;
+    before = text;
+    const d = JSON.parse(text);
+    sparks = 0;
+    document.body.style.zoom = Math.max(50, Math.min(200, +d.text_size || 100)) / 100;
+    // The parts in the order the settings give; the others hidden.
+    const order = d.sections || ["agents", "machine", "markets", "weather", "spend"];
+    for (const name of ["agents", "machine", "markets", "weather", "spend"]) $("sec-" + name).hidden = !order.includes(name);
+    const foot = $("main").lastElementChild;
+    for (const name of order) $("main").insertBefore($("sec-" + name), foot);
+    $("live").classList.remove("off");
+    for (const name of ["agents", "machine", "markets", "weather", "spend"]) {
+      $("sec-" + name).classList.toggle("folded", (d.collapsed || []).includes(name));
+    }
+    if (!d.agents && !d.agents_error) $("sec-agents").hidden = true;
+    if (d.agents) {
+      $("agents").innerHTML = agents(d.agents) + accounts(d.accounts);
+      const n = (d.agents.approvals || []).length +
+        (d.agents.runs || []).filter((r) => ["permission", "idle"].includes((r.status || {}).tone)).length;
+      $("agents-note").textContent = n ? n + (n === 1 ? " needs you" : " need you") : (d.agents.runs || []).length + " running";
+    } else if (d.agents_error) {
+      $("agents").innerHTML = `<div class="wait">${esc(d.agents_error)}</div>`;
+    }
+    if (d.machine) $("machine").innerHTML = machine(d.machine);
+    else if (d.machine_error) $("machine").innerHTML = `<div class="wait">${esc(d.machine_error)}</div>`;
+    $("markets").innerHTML = markets(d.quotes);
+    $("markets-note").textContent = "today";
+    $("weather").innerHTML = weather(d.weather, d.weather_error);
+    $("weather-note").textContent = d.unit || "";
+    $("spend").innerHTML = spend(d.spend, d.today);
+    $("spend-note").textContent = d.month || "";
+    $("foot").textContent = d.note || "";
+  } catch (e) {
+    $("foot").textContent = "Waiting for the app…";
+    $("live").classList.add("off");
+  }
+}
+draw();
+setInterval(draw, 3000);
+
+// Fold a part to its title, or unfold it; the settings remember which.
+$("main").addEventListener("click", async (e) => {
+  const b = e.target.closest("[data-fold]");
+  if (!b) return;
+  const folded = $("sec-" + b.dataset.fold).classList.toggle("folded");
+  try {
+    await fetch("/collapse", { method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ name: b.dataset.fold, collapsed: folded }) });
+  } catch (err) { /* it stays folded on this page */ }
+});
+
+// ---- Settings: a form over the app's settings file ----
+const NAMES = { agents: "Agents", machine: "Machine", markets: "Markets", weather: "Weather", spend: "API usage" };
+let cfg = null, order = [];
+const text = (value, hint, cls) => `<input type="text" class="${cls}" value="${esc(value)}" placeholder="${hint}" spellcheck="false">`;
+const X = '<button type="button" class="x" data-x title="Remove">×</button>';
+function sections() {
+  $("set-sections").innerHTML = order.map(([name, on], i) => `<div class="row order">
+    <input type="checkbox" data-sec="${i}" ${on ? "checked" : ""}><span>${NAMES[name]}</span>
+    <button type="button" class="x" data-up="${i}" ${i ? "" : "disabled"}>↑</button>
+    <button type="button" class="x" data-down="${i}" ${i < order.length - 1 ? "" : "disabled"}>↓</button></div>`).join("");
+}
+const ticker = (t) => `<div class="row pair">${text(t.symbol || "", "Symbol", "sym")}${text(t.name || "", "Name", "nam")}${X}</div>`;
+// A place given as coordinates is kept as it is.
+const place = (p) => typeof p === "string"
+  ? `<div class="row one">${text(p, "City", "plc")}${X}</div>`
+  : `<div class="row one" data-keep="${esc(JSON.stringify(p))}"><span>${esc(p.name || "place")}</span>${X}</div>`;
+async function openSettings() {
+  cfg = await (await fetch("/config.json", { cache: "no-store" })).json();
+  const on = cfg.sections || [];
+  order = on.map((n) => [n, true]).concat(Object.keys(NAMES).filter((n) => !on.includes(n)).map((n) => [n, false]));
+  sections();
+  $("set-tickers").innerHTML = (cfg.tickers || []).map(ticker).join("");
+  $("set-here").checked = !!cfg.weather.here;
+  $("set-unit").value = cfg.weather.unit === "fahrenheit" ? "fahrenheit" : "celsius";
+  $("set-places").innerHTML = (cfg.weather.places || []).map(place).join("");
+  for (const id of ["anthropic", "openai"]) {
+    $("set-" + id).checked = !!(cfg.spend[id] || {}).show;
+    $("set-" + id + "-key").value = (cfg.spend[id] || {}).key_env || "";
+  }
+  $("set-notes").value = (cfg.agents || {}).notifications ?? 6;
+  $("set-accounts").checked = !!(cfg.agents || {}).accounts;
+  const size = String(cfg.text_size || 100);
+  if (![...$("set-size").options].some((o) => o.value === size)) $("set-size").add(new Option(size + "%", size));
+  $("set-size").value = size;
+  $("set-error").textContent = "";
+  $("main").hidden = true; $("settings").hidden = false;
+}
+function closeSettings() { $("settings").hidden = true; $("main").hidden = false; }
+$("open-settings").onclick = openSettings;
+$("cancel-settings").onclick = closeSettings;
+$("settings").addEventListener("click", (e) => {
+  const b = e.target.closest("button");
+  if (!b) return;
+  if ("x" in b.dataset) b.closest(".row").remove();
+  if (b.dataset.add === "ticker") $("set-tickers").insertAdjacentHTML("beforeend", ticker({}));
+  if (b.dataset.add === "place") $("set-places").insertAdjacentHTML("beforeend", place(""));
+  const move = (i, j) => { [order[i], order[j]] = [order[j], order[i]]; sections(); };
+  if (b.dataset.up) move(+b.dataset.up, +b.dataset.up - 1);
+  if (b.dataset.down) move(+b.dataset.down, +b.dataset.down + 1);
+});
+$("settings").addEventListener("change", (e) => {
+  if (e.target.dataset.sec) order[+e.target.dataset.sec][1] = e.target.checked;
+});
+$("settings").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const next = JSON.parse(JSON.stringify(cfg));
+  next.text_size = +$("set-size").value || 100;
+  next.sections = order.filter(([, on]) => on).map(([n]) => n);
+  next.tickers = [...$("set-tickers").children].map((r) => {
+    const symbol = r.querySelector(".sym").value.trim();
+    return { symbol, name: r.querySelector(".nam").value.trim() || symbol };
+  }).filter((t) => t.symbol);
+  next.weather.here = $("set-here").checked;
+  next.weather.unit = $("set-unit").value;
+  next.weather.places = [...$("set-places").children].map((r) =>
+    r.dataset.keep ? JSON.parse(r.dataset.keep) : r.querySelector(".plc").value.trim()).filter(Boolean);
+  for (const id of ["anthropic", "openai"]) {
+    next.spend[id] = { ...(next.spend[id] || {}), show: $("set-" + id).checked, key_env: $("set-" + id + "-key").value.trim() };
+  }
+  next.agents = { ...(next.agents || {}), accounts: $("set-accounts").checked,
+    notifications: Math.max(0, Math.min(30, +$("set-notes").value || 0)) };
+  try {
+    const r = await fetch("/config", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
+    const answer = await r.json();
+    if (!answer.ok) { $("set-error").textContent = answer.error || "Not saved"; return; }
+    before = "";
+    closeSettings();
+  } catch (err) {
+    $("set-error").textContent = "Not saved: " + err.message;
+  }
+});
+</script>
+</body>
+</html>

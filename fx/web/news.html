@@ -1,0 +1,233 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>FX news</title>
+<link rel="stylesheet" href="/base.css">
+<style>
+  .top { flex: none; display: flex; align-items: center; gap: 14px; padding: 12px 14px 0; }
+  .pairnow { display: flex; align-items: baseline; gap: 9px; white-space: nowrap; }
+  .pairnow b { font-size: 13px; font-weight: 600; }
+  .pairnow .px { font-size: 15px; border-radius: 5px; padding: 0 3px; }
+  .top .chips { flex: 1; min-width: 0; flex-wrap: nowrap; overflow: hidden; }
+  .top .field { width: 190px; flex: none; }
+  main { flex: 1; min-height: 0; display: grid; grid-template-columns: minmax(0, 1.7fr) minmax(330px, 1fr); gap: 12px; padding: 10px 14px 12px; }
+  main > section { min-height: 0; display: flex; flex-direction: column; }
+  main > section > .card { flex: 1; min-height: 0; }
+
+  .item { display: grid; grid-template-columns: 44px minmax(0, 1fr) auto; column-gap: 10px; padding: 8px 12px; cursor: pointer; }
+  .item + .item { border-top: 1px solid var(--line); }
+  .item:hover { background: var(--lift); }
+  .item time { color: var(--muted); font-size: 11px; padding-top: 1px; white-space: nowrap; }
+  .item.fresh time { color: var(--up); font-weight: 600; }
+  .item .title { font-size: 12.5px; font-weight: 500; line-height: 1.35; max-width: 92ch; }
+  .item .meta { display: flex; gap: 5px; align-items: center; }
+  .item .src { font-size: 10.5px; color: var(--faint); white-space: nowrap; margin-right: 2px; }
+  .tag { font-size: 10px; font-weight: 600; padding: 0 5px; border-radius: 4px; color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+  .tag.hit { color: var(--cool); background: color-mix(in srgb, var(--cool) 16%, transparent); }
+  .item .more { grid-column: 2 / -1; display: none; color: var(--muted); max-width: 78ch; line-height: 1.5; padding-top: 5px; }
+  .item.open .more { display: block; }
+  .item .more button { display: block; margin-top: 7px; border: 1px solid var(--line); background: var(--card); border-radius: 7px; padding: 3px 10px; font-weight: 600; color: var(--text); }
+  .item .more button:hover { background: var(--bg); }
+  .day { padding: 6px 12px 4px; font-size: 10px; font-weight: 600; letter-spacing: .09em; text-transform: uppercase; color: var(--faint); background: var(--card); position: sticky; top: 0; z-index: 1; border-bottom: 1px solid var(--line); }
+  .empty { padding: 26px 14px; color: var(--muted); }
+  .empty button { margin-top: 8px; display: block; }
+
+  main > section > .card.next { flex: none; }
+  .next { padding: 11px 13px; margin-bottom: 10px; display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 4px 12px; align-items: end; }
+  .next small { color: var(--muted); font-size: 10.5px; grid-column: 1 / -1; }
+  .next .what { font-size: 13px; font-weight: 600; line-height: 1.3; }
+  .next .in { font-size: 22px; font-weight: 600; letter-spacing: -.03em; line-height: 1; white-space: nowrap; }
+  .next .sub { grid-column: 1 / -1; color: var(--muted); font-size: 11px; }
+  .event { display: grid; grid-template-columns: 38px 8px 30px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 5px 12px; }
+  .event + .event { border-top: 1px solid var(--line); }
+  .event.past { opacity: .45; }
+  .event time { color: var(--muted); font-size: 11px; }
+  .event .imp { width: 7px; height: 7px; border-radius: 99px; background: var(--faint); }
+  .event .imp.High { background: var(--down); } .event .imp.Medium { background: var(--warm); }
+  .event b { font-weight: 600; font-size: 11px; }
+  .event .what { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .event .nums { font-size: 10.5px; color: var(--muted); white-space: nowrap; text-align: right; }
+  .event .nums b { color: var(--text); font-size: 10.5px; }
+  .event.soon { background: color-mix(in srgb, var(--warm) 9%, transparent); }
+  h2 .chips { text-transform: none; letter-spacing: 0; }
+  h2 .chip { font-size: 10px; padding: 1px 8px; }
+  @media (max-width: 900px) { body { overflow: auto; } main { grid-template-columns: 1fr; } .top { flex-wrap: wrap; } }
+</style>
+</head>
+<body>
+<header class="top">
+  <div class="pairnow"><b id="pname"></b><span id="pprice"></span><span id="pchg"></span></div>
+  <div class="chips" id="filters"></div>
+  <input class="field" id="find" type="search" placeholder="Search headlines" aria-label="Search headlines">
+</header>
+<main>
+  <section>
+    <h2><span id="feedtitle" style="color:var(--muted);font-weight:600;letter-spacing:.09em;text-transform:uppercase">Headlines</span><span id="count"></span></h2>
+    <div class="card scroll" id="feed"></div>
+  </section>
+  <section>
+    <h2>Calendar
+      <span class="chips">
+        <button class="chip" type="button" id="cal-related" aria-pressed="true"></button>
+        <button class="chip" type="button" id="cal-all" aria-pressed="false">All currencies</button>
+        <button class="chip" type="button" id="cal-low" aria-pressed="false">Show low impact</button>
+      </span>
+    </h2>
+    <div class="card next" id="next" hidden></div>
+    <div class="card scroll" id="calendar"></div>
+  </section>
+</main>
+<div class="foot"><span class="live off" id="live"></span><span class="grow" id="foot">Connecting…</span><span>Calendar from Forex Factory</span></div>
+
+<script src="/base.js"></script>
+<script>
+const S = { items: [], calendar: [], feeds: {}, selected: "EURUSD", quote: {}, filter: "pair", find: "", open: null,
+  calAll: false, calLow: false, online: false, since: Date.now(), now: Date.now() };
+const pairCodes = () => [S.selected.slice(0, 3), S.selected.slice(3)];
+const wanted = () => S.filter === "pair" ? pairCodes() : S.filter === "all" ? null : [S.filter];
+
+function head() {
+  const q = S.quote, c = pct(q.p, q.prev), t = tone(c);
+  $("#pname").textContent = slash(S.selected);
+  $("#pprice").innerHTML = priceHTML(q.p);
+  $("#pchg").innerHTML = q.p == null ? "" : `<span class="pill ${t}">${pipsText(q.p, q.prev)} pips, ${pctText(c)}</span>`;
+}
+function filters() {
+  const count = {};
+  for (const i of S.items) for (const t of i.tags) count[t] = (count[t] || 0) + 1;
+  const [a, b] = pairCodes();
+  const rest = Object.keys(count).sort((x, y) => count[y] - count[x]).slice(0, 12);
+  for (const c of [b, a]) if (!rest.includes(c)) rest.unshift(c);
+  const chip = (k, n) => `<button class="chip" type="button" data-f="${k}" aria-pressed="${S.filter === k}">${n}</button>`;
+  $("#filters").innerHTML = chip("pair", `${a} and ${b}`) + chip("all", "Everything") + rest.map(c => chip(c, c)).join("");
+  $("#cal-related").textContent = `${a} and ${b}`;
+}
+const when = ts => clock(ts);
+function dayName(ts) {
+  const d = new Date(ts), n = new Date(S.now);
+  const days = Math.round((new Date(d.getFullYear(), d.getMonth(), d.getDate()) - new Date(n.getFullYear(), n.getMonth(), n.getDate())) / 864e5);
+  return days === 0 ? "Today" : days === -1 ? "Yesterday" : days === 1 ? "Tomorrow" : d.toLocaleDateString([], { weekday: "long", day: "numeric", month: "short" });
+}
+function feed() {
+  const want = wanted(), find = S.find.trim().toLowerCase();
+  const rows = S.items.filter(i => (!want || i.tags.some(t => want.includes(t))) && (!find || (i.title + " " + i.summary).toLowerCase().includes(find)));
+  const label = S.filter === "pair" ? `Headlines for ${slash(S.selected)}` : S.filter === "all" ? "All headlines" : `Headlines for ${S.filter}`;
+  $("#feedtitle").textContent = label;
+  $("#count").textContent = rows.length ? `${rows.length} of ${S.items.length}` : "";
+  const el = $("#feed"), top = el.scrollTop;
+  if (!rows.length) {
+    const who = want ? want.join(" or ") : "that";
+    el.innerHTML = `<div class="empty">${!S.items.length ? "Reading the feeds…" : find ? `No headline matches “${esc(S.find)}”.` : `No headline mentions ${who} right now.`}
+      ${S.items.length && S.filter !== "all" ? '<button class="chip" type="button" data-f="all">Show everything</button>' : ""}</div>`;
+    return;
+  }
+  let html = "", day = "";
+  const hit = want || [];
+  for (const i of rows.slice(0, 150)) {
+    const d = dayName(i.ts);
+    if (d !== day) { day = d; html += `<div class="day">${d}</div>`; }
+    html += `<div class="item${i.ts > S.since - 15 * 60000 && S.now - i.ts < 15 * 60000 ? " fresh" : ""}${S.open === i.id ? " open" : ""}" data-id="${esc(i.id)}" tabindex="0">
+      <time>${when(i.ts)}</time><div class="title">${esc(i.title)}</div>
+      <div class="meta"><span class="src">${esc(i.source)}</span>${i.tags.slice(0, 4).map(t => `<span class="tag${hit.includes(t) ? " hit" : ""}">${t}</span>`).join("")}</div>
+      <div class="more">${esc(i.summary || "The feed gives no summary for this one.")}<button type="button" data-link="${esc(i.link)}">Open the article in your browser</button></div></div>`;
+  }
+  el.innerHTML = html; el.scrollTop = top;
+}
+
+function calendar() {
+  const codes = pairCodes(), now = Date.now();
+  const rows = S.calendar.filter(e => (S.calAll || codes.includes(e.cur)) && (S.calLow || e.impact === "High" || e.impact === "Medium" || e.impact === "Holiday"));
+  $("#cal-related").setAttribute("aria-pressed", !S.calAll); $("#cal-all").setAttribute("aria-pressed", S.calAll); $("#cal-low").setAttribute("aria-pressed", S.calLow);
+  const ahead = S.calendar.filter(e => e.ts > now && e.impact === "High");
+  const next = ahead.find(e => codes.includes(e.cur)) || (S.calAll ? ahead[0] : null);
+  const box = $("#next");
+  box.hidden = !next;
+  if (next) box.innerHTML = `<small>Next high-impact release for ${S.calAll && !codes.includes(next.cur) ? esc(next.cur) : codes.join(" and ")}</small>
+    <div class="what">${esc(next.cur)} ${esc(next.title)}</div><div class="in" id="countdown" data-ts="${next.ts}">${span(next.ts - now)}</div>
+    <div class="sub">${dayName(next.ts)} at ${clock(next.ts)}${next.forecast ? `, forecast ${esc(next.forecast)}` : ""}${next.previous ? `, previous ${esc(next.previous)}` : ""}</div>`;
+  const el = $("#calendar");
+  if (!rows.length) {
+    el.innerHTML = `<div class="empty">${S.calendarError ? "The calendar did not load: " + esc(S.calendarError) : !S.calendar.length ? "Reading the calendar…" : `Nothing scheduled this week for ${codes.join(" or ")} at this impact.`}</div>`;
+    return;
+  }
+  let html = "", day = "", firstAhead = null;
+  for (const e of rows) {
+    const d = dayName(e.ts);
+    if (d !== day) { day = d; html += `<div class="day">${d}</div>`; }
+    const past = e.ts < now, soon = !past && e.ts - now < 60 * 60000;
+    if (!past && firstAhead == null) firstAhead = e.ts;
+    html += `<div class="event${past ? " past" : ""}${soon ? " soon" : ""}" data-ts="${e.ts}"><time>${e.impact === "Holiday" ? "" : clock(e.ts)}</time><span class="imp ${esc(e.impact)}" title="${esc(e.impact)} impact"></span><b>${esc(e.cur)}</b>
+      <span class="what" title="${esc(e.title)}">${esc(e.title)}</span>
+      <span class="nums">${e.forecast ? `forecast <b>${esc(e.forecast)}</b>` : ""}${e.forecast && e.previous ? " · " : ""}${e.previous ? `was <b>${esc(e.previous)}</b>` : ""}</span></div>`;
+  }
+  const fresh = el.dataset.for !== S.selected + S.calAll + S.calLow;
+  const top = el.scrollTop;
+  el.innerHTML = html;
+  if (fresh) {  // start at what comes next, with a little of what has been
+    el.dataset.for = S.selected + S.calAll + S.calLow;
+    const at = firstAhead != null && el.querySelector(`[data-ts="${firstAhead}"]`);
+    el.scrollTop = at ? Math.max(0, at.offsetTop - el.offsetTop - 90) : el.scrollHeight;
+  } else el.scrollTop = top;
+}
+
+function foot() {
+  const bad = Object.entries(S.feeds).filter(([, f]) => !f.ok).map(([n]) => n);
+  const good = Object.values(S.feeds).filter(f => f.ok);
+  $("#live").classList.toggle("off", !S.online || !good.length);
+  const latest = Math.max(0, ...good.map(f => f.at));
+  $("#foot").textContent = !S.online ? "The app is not answering. Trying again…"
+    : !good.length ? "Reading the feeds…"
+    : `${good.length} feeds, checked ${clock(latest, true)}` + (bad.length ? `. Not answering: ${bad.join(", ")}` : "");
+}
+async function load() {
+  const r = await fetch("/news.json"), d = await r.json();
+  Object.assign(S, { items: d.items, calendar: d.calendar, feeds: d.feeds, selected: d.selected, calendarError: d.calendar_error, now: d.now });
+  head(); filters(); feed(); calendar(); foot();
+}
+async function loadQuote() {
+  const d = await (await fetch("/state.json")).json();
+  S.selected = d.selected; S.quote = d.quotes[d.selected] || {};
+  head();
+}
+
+$("#filters").addEventListener("click", e => { const b = e.target.closest("[data-f]"); if (b) { S.filter = b.dataset.f; $("#feed").scrollTop = 0; filters(); feed(); } });
+$("#find").addEventListener("input", e => { S.find = e.target.value; feed(); });
+$("#feed").addEventListener("click", e => {
+  const f = e.target.closest("[data-f]"); if (f) { S.filter = "all"; filters(); feed(); return; }
+  const link = e.target.closest("[data-link]");
+  if (link) { post("/open", { link: link.dataset.link }).then(() => { link.textContent = "Opened in your browser"; }).catch(err => { link.textContent = err.message; }); return; }
+  const it = e.target.closest(".item"); if (!it) return;
+  S.open = S.open === it.dataset.id ? null : it.dataset.id; feed();
+});
+$("#feed").addEventListener("keydown", e => { const it = e.target.closest(".item"); if (it && e.target === it && e.key === "Enter") { S.open = S.open === it.dataset.id ? null : it.dataset.id; feed(); } });
+$("#cal-related").addEventListener("click", () => { S.calAll = false; calendar(); });
+$("#cal-all").addEventListener("click", () => { S.calAll = true; calendar(); });
+$("#cal-low").addEventListener("click", () => { S.calLow = !S.calLow; calendar(); });
+
+follow({
+  open() { S.online = true; load().catch(() => {}); loadQuote().catch(() => {}); },
+  lost() { S.online = false; foot(); },
+  news() { load().catch(() => {}); },
+  quotes() { loadQuote().catch(() => {}); },
+  select(m) {
+    S.selected = m.pair; S.quote = {}; S.filter = "pair"; $("#feed").scrollTop = 0;
+    head(); filters(); feed(); calendar(); loadQuote().catch(() => {});
+  },
+  tick(m) {
+    if (m.s !== S.selected) return;
+    const dir = S.quote.p == null ? 0 : Math.sign(m.p - S.quote.p);
+    S.quote.p = m.p; head();
+    const el = $("#pprice");
+    if (dir) { el.style.color = `var(--${dir > 0 ? "up" : "down"})`; clearTimeout(el._cool); el._cool = setTimeout(() => { el.style.color = ""; }, 400); }
+  },
+});
+setInterval(() => {
+  const c = $("#countdown");
+  if (c) { const left = +c.dataset.ts - Date.now(); if (left <= 0) calendar(); else c.textContent = span(left); }
+}, 15000);
+setInterval(() => { S.now = Date.now(); feed(); calendar(); foot(); }, 60000);
+</script>
+</body>
+</html>
