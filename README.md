@@ -9,6 +9,8 @@ Each folder with an `app.toml` is one app.
 | `fx/` | `probablyrobot.fx` | Live exchange rates: a board of pairs, a chart, and the majors against each other |
 | `train-probe/` | `probablyrobot.train-probe` | For a machine with a GPU: collects what its GPUs and training runs are doing; the apps below read from it |
 | `gpu/` | `probablyrobot.gpu` | The GPUs of the machine it runs on: utilisation, memory, temperature, power and the processes on them; needs `train-probe` installed |
+| `train-runs/` | `probablyrobot.train-runs` | The training runs on the machine: state, how far, loss, time left; needs `train-probe` installed |
+| `train-run/` | `probablyrobot.train-run` | One training run: progress, loss and learning-rate curves, checkpoints, output; needs `train-probe` installed |
 | `fx-news/` | `probablyrobot.fx-news` | News and the economic calendar for the pair selected in `fx`; needs `fx` installed |
 
 ## Install

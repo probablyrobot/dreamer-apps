@@ -672,6 +672,42 @@ def discovered_run(p, gpu):
     return run
 
 
+# Numbers a trainer logs that say nothing of how the training goes.
+HOUSEKEEPING = ("runtime", "per_second", "total_flos", "epoch", "step")
+
+
+def kind_of(name):
+    """Which chart a metric belongs on: loss, lr, or other; None for the
+    numbers no chart is for."""
+    low = name.lower()
+    if any(word in low for word in HOUSEKEEPING):
+        return None
+    if "loss" in low or "perplexity" in low:
+        return "loss"
+    if low in ("lr", "learning_rate") or low.endswith("/lr") or low.endswith("learning_rate") or low.startswith("lr-") or low.startswith("lr/"):
+        return "lr"
+    return "other"
+
+
+def charts_of(points, most=6):
+    """A run's points as lines by chart: {chart: [{name, points: [[step, value]]}]}.
+    A point with no step (read from output) has no place on a line."""
+    lines = {}
+    for p in points:
+        if p.get("step") is None:
+            continue
+        for name, v in p["metrics"].items():
+            kind = kind_of(name)
+            if kind and isinstance(v, (int, float)) and v == v and abs(v) != float("inf"):
+                lines.setdefault(kind, {}).setdefault(name, []).append([p["step"], v])
+    out = {}
+    for kind, named in lines.items():
+        # The lines with the most points first: a chart draws a few.
+        ordered = sorted(named.items(), key=lambda kv: (-len(kv[1]), kv[0]))[:most]
+        out[kind] = [{"name": n, "points": pts} for n, pts in sorted(ordered)]
+    return out
+
+
 class Probe:
     """The samples and runs, kept and refreshed."""
 
@@ -763,12 +799,45 @@ class Probe:
             runs = [{k: v for k, v in r.items() if k not in ("points", "checkpoints", "command")} for r in self.runs.values()]
         order = {"running": 0}
         runs.sort(key=lambda r: (order.get(r["state"], 1), -(r.get("started") or 0)))
-        return {"at": self.at, "runs": runs}
+        return {"at": self.at, "runs": runs, "selected": self.selected()}
 
     def run(self, run_id):
         with self.lock:
             run = self.runs.get(run_id)
             return dict(run) if run else None
+
+    def shown(self, run_id):
+        """A run as its page and view want it: with its lines by chart, and
+        without the raw points."""
+        run = self.run(run_id)
+        if run is None:
+            return None
+        run["charts"] = charts_of(run.get("points") or [])
+        run["points"] = len(run.get("points") or [])
+        return run
+
+    def selected(self):
+        """The run the one-run view shows: the one chosen, while it is
+        known; else the newest running one, else the newest."""
+        chosen = (read(os.path.join(self.state, "selected")) or b"").decode("utf-8", "replace").strip()
+        with self.lock:
+            if chosen in self.runs:
+                return chosen
+            runs = sorted(self.runs.values(), key=lambda r: (r["state"] != "running", -(r.get("started") or 0)))
+        return runs[0]["id"] if runs else None
+
+    def select(self, run_id):
+        with self.lock:
+            if run_id not in self.runs:
+                return False
+        path = os.path.join(self.state, "selected")
+        with open(path + ".tmp", "w") as f:
+            f.write(run_id)
+        os.replace(path + ".tmp", path)
+        with self.changed:
+            self.tick += 1
+            self.changed.notify_all()
+        return True
 
     def log(self, run_id):
         run = self.run(run_id)
@@ -854,16 +923,33 @@ class Handler(http.server.BaseHTTPRequestHandler):
             if parts == ["v1", "runs"]:
                 return self.answer(200, probe.list())
             if len(parts) == 3 and parts[:2] == ["v1", "runs"]:
-                run = probe.run(parts[2])
+                run = probe.shown(probe.selected() if parts[2] == "selected" else parts[2])
                 return self.answer(200, run) if run else self.answer(404, {"error": "no such run"})
             if len(parts) == 4 and parts[:2] == ["v1", "runs"] and parts[3] == "log":
-                log = probe.log(parts[2])
+                log = probe.log(probe.selected() if parts[2] == "selected" else parts[2])
                 return self.answer(200, log) if log else self.answer(404, {"error": "no such run"})
             if parts == ["v1", "events"]:
                 return self.events()
         except ValueError:
             return self.answer(400, {"error": "bad request"})
         return self.page(parts)
+
+    def do_POST(self):
+        """One thing can be changed: which run the one-run view shows. Only
+        a page of this server may ask, so another site's page cannot."""
+        origin = self.headers.get("Origin")
+        if not local_name(self.headers.get("Host")) or (origin and not local_name(urllib.parse.urlparse(origin).netloc)):
+            return self.answer(403, {"error": "refused"})
+        try:
+            size = int(self.headers.get("Content-Length") or 0)
+            body = json.loads(self.rfile.read(size) if 0 < size <= 4096 else b"{}")
+        except ValueError:
+            return self.answer(400, {"error": "bad request"})
+        if urllib.parse.urlparse(self.path).path != "/v1/select" or not isinstance(body, dict):
+            return self.answer(404, {"error": "not found"})
+        if not self.probe.select(str(body.get("id") or "")):
+            return self.answer(404, {"error": "no such run"})
+        return self.answer(200, {"selected": self.probe.selected()})
 
     def page(self, parts):
         name = "/".join(parts) or "index.html"
@@ -891,7 +977,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
                     self.wfile.write(b": waiting\n\n")
                 else:
                     tick = now
-                    body = json.dumps({"gpu": self.probe.gpu(), "runs": self.probe.list()["runs"]})
+                    listed = self.probe.list()
+                    body = json.dumps({"gpu": self.probe.gpu(), "runs": listed["runs"], "selected": listed["selected"]})
                     self.wfile.write(b"event: sample\ndata: " + body.encode() + b"\n\n")
                 self.wfile.flush()
         except OSError:
