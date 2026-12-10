@@ -1,0 +1,66 @@
+/* The look shared by both pages; the same colours and type as the sidebar. */
+:root {
+  color-scheme: dark light;
+  --bg: #101216; --card: #171a20; --line: #252932; --lift: #1d2129;
+  --text: #e8eaee; --muted: #8b93a1; --faint: #5b6270;
+  --up: #3ecf8e; --down: #f2637a; --warm: #f5a742; --cool: #6aa9ff;
+}
+@media (prefers-color-scheme: light) {
+  :root {
+    --bg: #f6f7f9; --card: #ffffff; --line: #e4e7ec; --lift: #f0f2f5;
+    --text: #171a20; --muted: #667085; --faint: #98a2b3;
+    --up: #12a05c; --down: #d83a55; --warm: #d9822b; --cool: #2f7de1;
+  }
+}
+* { box-sizing: border-box; }
+html, body { margin: 0; height: 100%; background: var(--bg); color: var(--text); }
+body {
+  font: 12px/1.35 -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", system-ui, sans-serif;
+  -webkit-font-smoothing: antialiased; font-variant-numeric: tabular-nums;
+  display: flex; flex-direction: column; overflow: hidden;
+}
+h2 {
+  margin: 0 2px 6px; font-size: 10px; font-weight: 600; letter-spacing: .09em;
+  text-transform: uppercase; color: var(--muted); display: flex; justify-content: space-between; align-items: center;
+}
+h2 span { font-weight: 500; letter-spacing: .02em; text-transform: none; color: var(--faint); }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 10px; }
+.muted { color: var(--muted); } .faint { color: var(--faint); }
+.up { color: var(--up); } .down { color: var(--down); }
+svg { display: block; overflow: visible; }
+button, input, select { font: inherit; color: inherit; }
+button { cursor: pointer; }
+:focus-visible { outline: 2px solid var(--cool); outline-offset: 1px; }
+.link { background: none; border: 0; padding: 2px 0; color: var(--muted); }
+.link:hover { color: var(--text); }
+.pill { font-size: 10.5px; font-weight: 600; padding: 1px 6px; border-radius: 99px; white-space: nowrap; }
+.pill.up { background: color-mix(in srgb, var(--up) 14%, transparent); }
+.pill.down { background: color-mix(in srgb, var(--down) 14%, transparent); }
+.pill.flat { color: var(--muted); background: color-mix(in srgb, var(--muted) 14%, transparent); }
+.chips { display: flex; gap: 4px; flex-wrap: wrap; }
+.chip {
+  border: 1px solid var(--line); background: none; border-radius: 99px; padding: 2px 9px;
+  font-size: 11px; color: var(--muted); white-space: nowrap;
+}
+.chip:hover { color: var(--text); }
+.chip[aria-pressed="true"] { background: var(--text); border-color: var(--text); color: var(--bg); font-weight: 600; }
+.field {
+  background: var(--bg); border: 1px solid var(--line); border-radius: 7px; padding: 4px 8px; min-width: 0;
+}
+.field::placeholder { color: var(--faint); }
+
+/* A price: the big figure quiet, the pips loud, the fraction small. */
+.px { white-space: nowrap; font-weight: 600; letter-spacing: -.01em; }
+.px .pp { font-size: 1.32em; letter-spacing: -.02em; }
+.px .fr { font-size: .78em; vertical-align: .5em; color: var(--muted); margin-left: 1px; }
+
+.foot {
+  flex: none; display: flex; align-items: center; gap: 7px; padding: 6px 14px; font-size: 10px;
+  letter-spacing: .02em; color: var(--muted); background: var(--card); border-top: 1px solid var(--line);
+}
+.foot .grow { flex: 1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.live { width: 6px; height: 6px; border-radius: 99px; background: var(--up); flex: none; }
+.live.off { background: var(--warm); animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .35; } }
+.scroll { overflow: auto; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
+@media (prefers-reduced-motion: reduce) { * { animation: none !important; transition: none !important; } }

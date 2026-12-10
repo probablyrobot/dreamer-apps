@@ -1,12 +1,23 @@
 # train-probe
 
 What the GPUs of a machine are doing, and the training runs on them. The
-`gpu`, `train-runs` and `train-run` apps read from it. It is a program,
-not an app: it has no `app.toml`.
+GPU and training apps read from it and show its pages, so install it
+with them. Its own view says only that it runs and what it sees.
 
 ```sh
 python3 probe.py            # http://127.0.0.1:47620
 ```
+
+You rarely start it yourself: an app that needs it starts it when nothing
+answers on its port, and it keeps running after the app's pane closes, so
+its history has no gaps. Its output goes to `probe.log` beside the
+history. `TRAIN_PROBE_PORT` moves it and the apps to another port.
+
+`apps.py` holds the apps' views (`python3 probe.py app gpu`), and `web/`
+their pages. Every page comes from this one port. That is what lets a
+page open from another machine through Dreamer's forward, which carries
+one port: a page that fetched from a second port would reach the wrong
+machine.
 
 It needs Python 3.9 or later and `nvidia-smi`, and nothing else. It
 listens on 127.0.0.1 only, and answers only requests that name the
@@ -56,6 +67,7 @@ GPU samples are kept for seven days, in `history.db` under
 
 ```sh
 python3 -m unittest discover -s train-probe/tests
+dream app test train-probe
 ```
 
 They run anywhere: `nvidia-smi` and `/proc` are stand-ins.
