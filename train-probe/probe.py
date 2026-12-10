@@ -11,6 +11,7 @@ It serves JSON and a server-sent event stream on 127.0.0.1, and nothing on
 any network. Python's standard library and `nvidia-smi` are all it needs.
 
     python3 probe.py [--port 47620] [--interval 2] [--state DIR] [--runs DIR]
+    python3 probe.py app NAME     one of the apps that show it (apps.py)
 """
 
 import argparse
@@ -922,6 +923,10 @@ def serve(probe, port, interval, ready=None):
 
 
 def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if argv[:1] == ["app"]:
+        import apps
+        return apps.main(argv[1:])
     ap = argparse.ArgumentParser(description="GPU and training-run samples on 127.0.0.1")
     ap.add_argument("--port", type=int, default=int(os.environ.get("TRAIN_PROBE_PORT", PORT)))
     ap.add_argument("--interval", type=float, default=2.0, help="seconds between samples")

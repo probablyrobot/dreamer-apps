@@ -1,0 +1,16 @@
+# What the GPUs of this machine are doing and the training runs on them,
+# collected by probe.py and served on the loopback address. The GPU and
+# training apps read from it and show its pages; this app's own view says
+# only that it runs and what it sees. See README.md.
+schema_version = 2
+id = "probablyrobot.train-probe"
+version = "0.1.0"
+title = "train-probe"
+# daemon.version tells a preview (answered from fixtures) from a real pane.
+capabilities = ["process", "daemon.version"]
+
+[process]
+command = ["python3", "probe.py", "app", "probe"]
+
+[web]
+url = "http://127.0.0.1:47620"

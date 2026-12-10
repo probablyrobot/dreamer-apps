@@ -1,0 +1,17 @@
+# The GPUs of the machine it runs on: utilisation, memory, temperature and
+# power, a chart of the last minutes, and the processes on them. It reads
+# from train-probe, which must be installed too, and starts it when it is
+# not running. `p` swaps the view for the web page, with longer history.
+schema_version = 2
+id = "probablyrobot.gpu"
+version = "0.1.0"
+title = "GPU"
+# daemon.version tells a preview (answered from fixtures) from a real pane.
+capabilities = ["process", "daemon.version"]
+
+[process]
+command = ["python3", "gpu.py"]
+
+# The app's page, which train-probe serves on the loopback address.
+[web]
+url = "http://127.0.0.1:47620"

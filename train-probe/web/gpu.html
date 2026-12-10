@@ -1,0 +1,272 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>GPU</title>
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/vendor/uPlot.min.css">
+<style>
+  :root { --violet: #a78bfa; }
+  @media (prefers-color-scheme: light) { :root { --violet: #7453d6; } }
+
+  .top { flex: none; display: flex; align-items: center; gap: 12px; padding: 12px 14px 0; flex-wrap: wrap; }
+  .top h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.01em; white-space: nowrap; }
+  .top h1 span { color: var(--muted); font-weight: 500; }
+  .top .grow { flex: 1; }
+  main { flex: 1; min-height: 0; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+
+  /* Four readings, each with its line over the chosen span. */
+  .readings { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+  @media (min-width: 1100px) { .readings { grid-template-columns: repeat(4, minmax(0, 1fr)); } }
+  @media (max-width: 520px) { .readings { grid-template-columns: minmax(0, 1fr); } }
+  .reading { padding: 10px 12px 6px; min-width: 0; }
+  .reading h2 { margin: 0; font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); display: block; }
+  .reading .now { display: flex; align-items: baseline; gap: 6px; margin: 2px 0 4px; white-space: nowrap; }
+  .reading .now b { font-size: 26px; font-weight: 600; letter-spacing: -.03em; line-height: 1.1; }
+  .reading .now span { color: var(--muted); font-size: 11.5px; }
+  .reading .now.none b { color: var(--faint); font-weight: 500; font-size: 15px; letter-spacing: 0; }
+  .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-bottom: 6px; }
+  .bar i { display: block; height: 100%; border-radius: 2px; background: var(--c); }
+  .plot { height: 118px; }
+  .plot .u-legend { display: none; }
+  .tip { position: absolute; pointer-events: none; z-index: 2; padding: 2px 6px; border-radius: 5px; font-size: 10.5px;
+         background: var(--text); color: var(--bg); white-space: nowrap; transform: translate(-50%, -130%); }
+
+  .procs { flex: 1; min-height: 120px; display: flex; flex-direction: column; overflow: hidden; }
+  .procs h2 { margin: 0; padding: 9px 12px 7px; font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); }
+  table { width: 100%; border-collapse: collapse; }
+  th, td { text-align: left; padding: 5px 12px; white-space: nowrap; }
+  th { font-size: 10.5px; font-weight: 500; color: var(--faint); position: sticky; top: 0; background: var(--card); }
+  td { border-top: 1px solid var(--line); }
+  td.n, th.n { text-align: right; }
+  td.cmd { white-space: normal; word-break: break-all; color: var(--muted); width: 100%; font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; }
+  td.cmd b { color: var(--text); font-weight: 500; }
+  .share { display: inline-block; width: 46px; height: 4px; border-radius: 2px; background: var(--line); vertical-align: middle; margin-left: 6px; overflow: hidden; }
+  .share i { display: block; height: 100%; background: var(--up); }
+  .empty { padding: 18px 12px; color: var(--muted); }
+  .problem { padding: 10px 12px; border-color: color-mix(in srgb, var(--warm) 50%, var(--line)); color: var(--warm); }
+</style>
+</head>
+<body>
+<div class="top">
+  <h1 id="name">GPU</h1>
+  <div class="chips" id="gpus" role="group" aria-label="GPU"></div>
+  <div class="grow"></div>
+  <div class="chips" id="spans" role="group" aria-label="History shown"></div>
+</div>
+<main class="scroll">
+  <div class="card problem" id="problem" hidden></div>
+  <div class="readings" id="readings"></div>
+  <div class="card procs">
+    <h2 id="procs-title">On the GPU</h2>
+    <div class="scroll" style="flex:1" id="procs"></div>
+  </div>
+</main>
+<div class="foot"><i class="live off" id="live"></i><span class="grow" id="note">Connecting…</span></div>
+
+<script src="/vendor/uPlot.iife.min.js"></script>
+<script>
+"use strict";
+const $ = (sel, el) => (el || document).querySelector(sel);
+const esc = s => String(s).replace(/[&<>"]/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
+const css = name => getComputedStyle(document.documentElement).getPropertyValue(name).trim();
+
+const SPANS = [["15 min", 900], ["1 hour", 3600], ["6 hours", 21600], ["24 hours", 86400], ["7 days", 604800]];
+// A reading: its name, where its value is in a history row, how it is written, and its ceiling.
+const READINGS = [
+  { id: "util", name: "Utilisation", col: 1, color: "--cool", unit: "%", max: () => 100,
+    now: g => g.util, text: v => Math.round(v), of: () => "of the last sample" },
+  { id: "mem", name: "Memory", col: 2, color: "--up", unit: "GB", scale: 1 / 1024, max: g => g.mem_total / 1024,
+    now: g => g.mem_used, text: v => (v / 1024).toFixed(1), of: g => g.mem_total ? "of " + (g.mem_total / 1024).toFixed(1) + " GB" : "" },
+  { id: "temp", name: "Temperature", col: 4, color: "--warm", unit: "°C", max: () => null,
+    now: g => g.temp, text: v => Math.round(v), of: () => "" },
+  { id: "power", name: "Power", col: 5, color: "--violet", unit: "W", max: g => g.power_limit || null,
+    now: g => g.power, text: v => Math.round(v), of: g => g.power_limit ? "of " + Math.round(g.power_limit) + " W" : "" },
+];
+
+let gpu = 0, seconds = 900, latest = null, rows = [], plots = {}, loading = 0;
+try {
+  seconds = Number(localStorage.getItem("gpu.seconds")) || 900;
+  gpu = Number(localStorage.getItem("gpu.index")) || 0;
+} catch (_) {}
+
+function age(s) {
+  s = Math.max(0, Math.floor(s));
+  if (s < 60) return s + "s";
+  if (s < 3600) return Math.floor(s / 60) + "m";
+  if (s < 172800) return Math.floor(s / 3600) + "h " + String(Math.floor(s % 3600 / 60)).padStart(2, "0") + "m";
+  return Math.floor(s / 86400) + "d " + Math.floor(s % 86400 / 3600) + "h";
+}
+
+function chips() {
+  $("#spans").innerHTML = SPANS.map(([name, s]) =>
+    `<button class="chip" aria-pressed="${s === seconds}" data-s="${s}">${name}</button>`).join("");
+  const gpus = latest ? latest.gpus : [];
+  $("#gpus").innerHTML = gpus.length > 1 ? gpus.map(g =>
+    `<button class="chip" aria-pressed="${g.index === gpu}" data-g="${g.index}">GPU ${g.index}</button>`).join("") : "";
+}
+$("#spans").onclick = e => {
+  const s = Number(e.target.dataset.s);
+  if (!s) return;
+  seconds = s;
+  try { localStorage.setItem("gpu.seconds", s); } catch (_) {}
+  chips(); history();
+};
+$("#gpus").onclick = e => {
+  if (e.target.dataset.g == null) return;
+  gpu = Number(e.target.dataset.g);
+  try { localStorage.setItem("gpu.index", gpu); } catch (_) {}
+  chips(); head(); history();
+};
+
+function cards() {
+  $("#readings").innerHTML = READINGS.map(r => `
+    <section class="card reading" style="--c: var(${r.color})">
+      <h2>${r.name}</h2>
+      <div class="now" id="now-${r.id}"><b>–</b></div>
+      <div class="bar" id="bar-${r.id}"><i style="width:0"></i></div>
+      <div class="plot" id="plot-${r.id}"></div>
+    </section>`).join("");
+}
+
+function current() { return latest && latest.gpus.find(g => g.index === gpu) || null; }
+
+// The numbers of now. A reading the GPU does not report says so; it is never drawn as zero.
+function head() {
+  const g = current();
+  $("#name").innerHTML = g ? `${esc(g.name || "GPU")} <span>GPU ${g.index}</span>` : "GPU";
+  document.title = g ? "GPU " + (g.util == null ? "" : Math.round(g.util) + "%") : "GPU";
+  for (const r of READINGS) {
+    const v = g ? r.now(g) : null, now = $("#now-" + r.id), max = g ? r.max(g) : null;
+    now.classList.toggle("none", v == null);
+    now.innerHTML = v == null ? `<b>${g ? "not reported" : "–"}</b>`
+      : `<b>${r.text(v)}</b><span>${r.unit}${r.id !== "util" && r.of(g) ? " " + r.of(g) : ""}</span>`;
+    const share = v != null && max ? Math.min(1, v * (r.scale || 1) / max) : null;
+    $("#bar-" + r.id).style.visibility = share == null ? "hidden" : "visible";
+    $("#bar-" + r.id).firstElementChild.style.width = share == null ? "0" : (share * 100).toFixed(1) + "%";
+  }
+  processes();
+}
+
+function processes() {
+  const g = current(), all = latest ? latest.processes : [];
+  const list = all.filter(p => p.gpu == null || p.gpu === gpu).sort((a, b) => (b.mem || 0) - (a.mem || 0));
+  $("#procs-title").textContent = list.length ? `On the GPU: ${list.length} ${list.length === 1 ? "process" : "processes"}` : "On the GPU";
+  if (!list.length) {
+    $("#procs").innerHTML = `<div class="empty">${latest && !latest.error ? "Nothing is running on this GPU." : ""}</div>`;
+    return;
+  }
+  $("#procs").innerHTML = `<table><thead><tr><th class="n">Memory</th><th class="n">Running for</th><th class="n">pid</th><th>Command</th></tr></thead><tbody>` +
+    list.map(p => {
+      const share = p.mem != null && g && g.mem_total ? Math.min(1, p.mem / g.mem_total) : null;
+      const parts = (p.command || p.name || "").split(" ");
+      const program = parts.shift().split("/").pop();
+      return `<tr><td class="n">${p.mem == null ? "–" : (p.mem / 1024).toFixed(1) + " GB"}${share == null ? "" : `<span class="share"><i style="width:${(share * 100).toFixed(0)}%"></i></span>`}</td>
+        <td class="n">${p.started ? age(latest.at - p.started) : "–"}</td><td class="n">${p.pid}</td>
+        <td class="cmd">${p.run ? '<span class="pill up">run</span> ' : ""}<b>${esc(program)}</b> ${esc(parts.join(" "))}</td></tr>`;
+    }).join("") + "</tbody></table>";
+}
+
+// --- the lines -------------------------------------------------------------
+
+function timeTicks(u, splits) {
+  const span = u.scales.x.max - u.scales.x.min;
+  return splits.map(t => {
+    const d = new Date(t * 1000);
+    return span > 2 * 86400 ? d.toLocaleDateString([], { month: "short", day: "numeric" })
+      : d.toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
+  });
+}
+
+function tipPlugin(r) {
+  let tip;
+  return { hooks: {
+    init: u => { tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; u.over.appendChild(tip); },
+    setCursor: u => {
+      const i = u.cursor.idx, v = i == null ? null : u.data[1][i];
+      if (v == null) { tip.hidden = true; return; }
+      const at = new Date(u.data[0][i] * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit", hourCycle: "h23" });
+      tip.textContent = `${v.toFixed(r.id === "mem" ? 1 : 0)} ${r.unit}  ${at}`;
+      tip.style.left = u.valToPos(u.data[0][i], "x") + "px";
+      tip.style.top = u.valToPos(v, "y") + "px";
+      tip.hidden = false;
+    },
+  } };
+}
+
+function draw() {
+  const g = current(), now = latest && latest.at || Date.now() / 1000;
+  const xs = rows.map(r => r[0]);
+  for (const r of READINGS) {
+    const el = $("#plot-" + r.id);
+    const ys = rows.map(row => row[r.col] == null ? null : row[r.col] * (r.scale || 1));
+    const max = g ? r.max(g) : null;
+    if (plots[r.id]) { plots[r.id].destroy(); delete plots[r.id]; }
+    if (!el.clientWidth) continue;
+    const axis = { stroke: css("--faint"), font: "10px system-ui", ticks: { show: false },
+                   grid: { stroke: css("--line"), width: 1 } };
+    plots[r.id] = new uPlot({
+      width: el.clientWidth, height: el.clientHeight, padding: [6, 4, 0, 0],
+      cursor: { y: false, points: { size: 6 }, sync: { key: "gpu" } },
+      legend: { show: false },
+      scales: { x: { time: true, range: [now - seconds, now] },
+                y: { range: (u, lo, hi) => max ? [0, max] : [Math.floor(Math.min(lo, hi) - 2), Math.ceil(Math.max(lo, hi) + 2)] } },
+      axes: [{ ...axis, values: timeTicks, space: 70, size: 22 }, { ...axis, size: 34, space: 28 }],
+      series: [{}, { stroke: css(r.color), width: 1.5, spanGaps: false, points: { show: false },
+                     fill: css(r.color) + "22" }],
+      plugins: [tipPlugin(r)],
+    }, [xs, ys], el);
+  }
+}
+
+async function history() {
+  const mine = ++loading;
+  try {
+    const r = await fetch(`/v1/gpu/history?gpu=${gpu}&seconds=${seconds}`);
+    const d = await r.json();
+    if (mine !== loading) return;
+    rows = d.rows || [];
+    draw();
+  } catch (_) { /* the foot says the page is not connected */ }
+}
+
+// A sample arrived: the numbers change at once, and a short span's lines grow with it.
+function sample(d) {
+  const first = !latest;
+  latest = d.gpu;
+  if (latest.gpus.length && !latest.gpus.some(g => g.index === gpu)) gpu = latest.gpus[0].index;
+  $("#problem").hidden = !latest.error;
+  $("#problem").textContent = latest.error ? "No GPU readings: " + latest.error : "";
+  if (first) chips();
+  head();
+  const g = current();
+  if (first) { history(); return; }
+  if (g && latest.at && seconds <= 3600 && (!rows.length || rows[rows.length - 1][0] < latest.at)) {
+    rows.push([latest.at, g.util, g.mem_used, g.mem_total, g.temp, g.power, g.fan]);
+    while (rows.length && rows[0][0] < latest.at - seconds) rows.shift();
+    draw();
+  }
+}
+
+function live(on, words) {
+  $("#live").classList.toggle("off", !on);
+  $("#note").textContent = words;
+}
+
+cards(); chips();
+const es = new EventSource("/v1/events");
+es.addEventListener("sample", e => {
+  const d = JSON.parse(e.data);
+  sample(d);
+  live(true, "Live from train-probe, read " + new Date((d.gpu.at || 0) * 1000).toLocaleTimeString([], { hourCycle: "h23" }));
+});
+es.onerror = () => live(false, "Not connected to train-probe; what is shown is the last reading. Trying again…");
+// Longer spans are thinned by the probe: read them again each minute.
+setInterval(() => { if (seconds > 3600) history(); }, 60000);
+let sized;
+new ResizeObserver(() => { clearTimeout(sized); sized = setTimeout(draw, 80); }).observe($("#readings"));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", draw);
+</script>
+</body>
+</html>

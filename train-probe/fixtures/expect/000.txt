@@ -1,0 +1,24 @@
+┌ train-probe ─────────────────────────────────────────────────────────────────┐
+│train-probe answers on http://127.0.0.1:47620, on this machine only.          │
+│GPUs: 1   processes on them: 2                                                │
+│Runs: 1 running, 2 known                                                      │
+│                                                                              │
+│The GPU and training apps read from it. It keeps running when this pane       │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+└──────────────────────────────────────────────────────────────────────────────┘
+sample data   q quit
