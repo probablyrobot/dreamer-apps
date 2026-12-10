@@ -49,6 +49,32 @@ FAKES = {
                 for cb in self.callbacks:
                     cb.on_log(self.args, state, None, logs={"eval_loss": 0.5, "eval_runtime": 1.5, "bad": float("nan")})
     """,
+    "stable_baselines3/__init__.py": "from .ppo import PPO\n",
+    "stable_baselines3/common/__init__.py": "",
+    "stable_baselines3/common/logger.py": """
+        class Logger:
+            def __init__(self): self.name_to_value, self.dumped = {}, []
+            def record(self, k, v): self.name_to_value[k] = v
+            def dump(self, step=0):
+                self.dumped.append(step)
+                self.name_to_value = {}
+    """,
+    "stable_baselines3/common/base_class.py": """
+        from .logger import Logger
+
+        class BaseAlgorithm:
+            def __init__(self, policy, env, learning_rate=3e-4):
+                self.policy, self.env, self.learning_rate = policy, env, learning_rate
+                self.num_timesteps, self.logger, self.gamma = 0, Logger(), 0.99
+            def learn(self, total_timesteps, reset_num_timesteps=True):
+                for n in range(1, 4):
+                    self.num_timesteps += total_timesteps // 3
+                    self.logger.record("rollout/ep_rew_mean", 10.0 * n)
+                    self.logger.record("train/value_loss", 1.0 / n)
+                    self.logger.dump(step=self.num_timesteps)
+                return self
+    """,
+    "stable_baselines3/ppo.py": "from .common.base_class import BaseAlgorithm\nclass PPO(BaseAlgorithm):\n    pass\n",
     "lightning/__init__.py": "",
     "lightning/pytorch/__init__.py": "from .trainer.trainer import Trainer\nfrom .callbacks import Callback\n",
     "lightning/pytorch/callbacks.py": "class Callback:\n    pass\n",
@@ -93,6 +119,45 @@ TRANSFORMERS_RUN = """
 
     Trainer(model=Model(), args=Args()).train()
     print("trained")
+"""
+
+QLORA_RUN = """
+    from transformers import Trainer
+
+    class Weight:
+        def __init__(self, n, trained): self.n, self.requires_grad = n, trained
+        def numel(self): return self.n
+    class Config: _name_or_path = "tiny/model"
+    class Lora:
+        peft_type, r = "LORA", 16
+    class Model:
+        config, peft_config, is_loaded_in_4bit = Config(), {"default": Lora()}, True
+        def parameters(self): return [Weight(990, False), Weight(10, True)]
+    class Args:
+        output_dir = "."
+    class SFTTrainer(Trainer):
+        def __init__(self, **kw):
+            super().__init__(**kw)
+            self.train_dataset = range(500)
+
+    SFTTrainer(model=Model(), args=Args()).train()
+"""
+
+SCRATCH_RUN = """
+    from transformers import Trainer
+    class Config: _name_or_path = ""
+    class Model:
+        config = Config()
+    class Args:
+        output_dir = "."
+    Trainer(model=Model(), args=Args()).train()
+"""
+
+SB3_RUN = """
+    from stable_baselines3 import PPO
+    class Policy: pass
+    model = PPO(Policy(), None).learn(total_timesteps=300)
+    print(model.logger.dumped)
 """
 
 LIGHTNING_RUN = """
@@ -153,6 +218,7 @@ class Wrapping(unittest.TestCase):
         self.assertEqual((first["total"], first["framework"], first["out_dir"]), (30, "transformers", out))
         self.assertEqual(first["config"], {"learning_rate": 1e-4, "per_device_train_batch_size": 4, "max_steps": 30, "model": "tiny/model"})
         self.assertEqual(first["peft"], {"peft_type": "LORA", "r": 8, "lora_alpha": 16, "target_modules": ["q_proj", "v_proj"]})
+        self.assertEqual(first["kind"], {"trainer": "Trainer", "pretrained": True, "full": False})
         self.assertEqual([s["step"] for s in steps], [10, 20, 30, 30])
         self.assertEqual(steps[0]["metrics"], {"loss": 0.3, "learning_rate": 1e-4})
         self.assertAlmostEqual(steps[0]["epoch"], 1 / 3)
@@ -172,6 +238,39 @@ class Wrapping(unittest.TestCase):
         self.assertEqual([c["step"] for c in run["checkpoints"]], [20])
         self.assertEqual(run["sources"]["step"], "wrapper")
         self.assertEqual(run["last"]["eval_loss"], 0.5)
+        self.assertEqual(run["kind"]["label"], "tuning with LoRA (r=8), supervised")
+        self.assertEqual(run["kind"]["base"], "tiny/model")
+
+    def test_the_hook_tells_qlora_from_lora_and_tuning_from_training(self):
+        # The dataset is set after the trainer's own __init__, as subclasses do: its size is read when known.
+        done = self.wrap(sys.executable, self.script(QLORA_RUN, "sft.py"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        first = self.lines()[0]
+        self.assertEqual(first["kind"], {"trainer": "SFTTrainer", "pretrained": True, "full": False, "bits": 4, "trainable": 10, "total": 1000})
+        run = probe.finish(probe.wrapped_run(self.run_folder()))
+        self.assertEqual(run["kind"]["label"], "tuning with QLoRA (4-bit, r=16), supervised")
+        self.assertEqual((run["kind"]["trainable"], run["kind"]["total"]), (10, 1000))
+        self.assertFalse(os.path.exists(os.path.join(self.run_folder(), "hook-errors.log")))
+
+    def test_a_model_made_from_a_config_is_training_from_scratch(self):
+        done = self.wrap(sys.executable, self.script(SCRATCH_RUN, "pretrain.py"))
+        self.assertEqual(done.returncode, 0, done.stderr)
+        run = probe.finish(probe.wrapped_run(self.run_folder()))
+        self.assertEqual(run["kind"]["label"], "training from scratch, supervised")
+        self.assertIsNone(run["kind"]["base"])
+
+    def test_a_stable_baselines3_run_reports_its_rewards_by_timestep(self):
+        done = self.wrap(sys.executable, self.script(SB3_RUN, "ppo_cartpole.py"))
+        self.assertEqual((done.returncode, done.stdout.strip()), (0, "[100, 200, 300]"), done.stderr)
+        first, *steps = self.lines()
+        self.assertEqual((first["total"], first["framework"]), (300, "stable-baselines3"))
+        self.assertEqual(first["kind"], {"trainer": "PPO", "rl_from_scratch": True})
+        self.assertEqual(first["config"], {"model": "Policy", "learning_rate": 3e-4, "gamma": 0.99})
+        self.assertEqual([(s["step"], s["metrics"]["rollout/ep_rew_mean"]) for s in steps], [(100, 10.0), (200, 20.0), (300, 30.0)])
+        run = probe.finish(probe.wrapped_run(self.run_folder()))
+        self.assertEqual(run["kind"]["label"], "training from scratch, reinforcement learning (PPO)")
+        self.assertEqual((run["step"], run["total"]), (300, 300))
+        self.assertEqual(probe.charts_of(run["points"])["reward"][0]["name"], "rollout/ep_rew_mean")
 
     def test_a_lightning_run_writes_at_its_logging_interval_and_after_validation(self):
         done = self.wrap(sys.executable, self.script(LIGHTNING_RUN, "fit.py"))

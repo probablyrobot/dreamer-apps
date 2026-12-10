@@ -44,6 +44,7 @@
   pre { margin: 0; font: 11px/1.45 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; color: var(--muted); }
   .empty { padding: 22px 14px; color: var(--muted); }
   .problem { color: var(--down); margin-top: 6px; }
+  .size { color: var(--muted); margin-top: 4px; }
 </style>
 </head>
 <body>
@@ -62,7 +63,8 @@
 <script src="/probe.js"></script>
 <script>
 "use strict";
-const CHARTS = [["loss", "Loss"], ["lr", "Learning rate"], ["other", "Other metrics"]];
+// A run that earns rewards is read by them first.
+const CHARTS = [["reward", "Reward"], ["loss", "Loss"], ["lr", "Learning rate"], ["other", "Other metrics"]];
 const COLORS = ["--cool", "--warm", "--up", "--violet", "--down", "--muted"];
 // A run named in the address stays; without one the page follows the run chosen in the runs list.
 const pinned = new URLSearchParams(location.search).get("id");
@@ -83,9 +85,8 @@ function ema(points) {
 
 function head() {
   if (!run) { $("#top").innerHTML = ""; return; }
-  const s = share(run), peft = run.peft || {}, cfg = run.config || {};
-  const about = [run.framework, cfg.model || peft.base_model_name_or_path,
-    peft.peft_type ? peft.peft_type + (peft.r != null ? " r=" + peft.r : "") : null,
+  const s = share(run), peft = run.peft || {}, cfg = run.config || {}, kind = run.kind || {};
+  const about = [kind.label, cfg.model || peft.base_model_name_or_path, run.framework,
     run.gpu != null ? "GPU " + run.gpu + (run.gpu_mem != null ? ", " + (run.gpu_mem / 1024).toFixed(1) + " GB" : "") : null].filter(Boolean);
   const rate = run.rate ? (run.rate >= 1 ? run.rate.toFixed(2) + " steps/s" : (1 / run.rate).toFixed(1) + " s/step") : null;
   const now = Date.now() / 1000;
@@ -93,6 +94,7 @@ function head() {
   $("#top").innerHTML = `
     <div class="title">${statePill(run.state)}<h1>${esc(run.name || run.id)}</h1><span class="about">${about.map(esc).join("   ")}</span></div>
     ${run.error ? `<div class="problem">Ended with: ${esc(run.error)}</div>` : ""}
+    ${trained(kind) ? `<div class="size">${esc(trained(kind))}</div>` : ""}
     <div class="progress${run.state === "running" ? "" : " done"}">
       ${s == null ? "" : `<div class="bar"><i style="width:${(s * 100).toFixed(1)}%"></i></div>`}
       <div class="words">
@@ -104,6 +106,18 @@ function head() {
         ${run.started ? `<span>${run.ended ? "ran for " + age(run.ended - run.started) : "running for " + age(now - run.started)}</span>` : ""}
       </div>
     </div>`;
+}
+
+// How much of the model is trained, and on how much, when the run said.
+function trained(kind) {
+  const parts = [];
+  if (kind.trainable && kind.total) {
+    const pct = 100 * kind.trainable / kind.total;
+    parts.push(`Trains ${count(kind.trainable)} of ${count(kind.total)} parameters (${pct < 10 ? pct.toFixed(2) : Math.round(pct)}%)`);
+  }
+  if (kind.bits) parts.push(`base loaded in ${kind.bits}-bit`);
+  if (kind.examples) parts.push(`${count(kind.examples)} examples`);
+  return parts.join("   ");
 }
 
 function tipPlugin(lines) {
@@ -173,8 +187,15 @@ function facts() {
   // Not the numbers that say nothing of how the training goes (an eval's runtime, samples per second).
   const quiet = k => /runtime|per_second|total_flos/.test(k.toLowerCase());
   const last = Object.keys(run.last || {}).filter(k => !quiet(k)).sort().map(k => [k, number(run.last[k])]);
+  const kind = run.kind || {};
   const config = [
-    ["Base model", cfg.model || peft.base_model_name_or_path], ["Method", peft.peft_type], ["Rank", peft.r], ["Alpha", peft.lora_alpha],
+    ["Stage", kind.stage], ["Trained for", kind.aim],
+    // A model trained from scratch has no base: what is named is the model itself.
+    [kind.stage && !kind.stage.startsWith("tuning") ? "Model" : "Base model", cfg.model || peft.base_model_name_or_path],
+    ["Method", kind.method || peft.peft_type],
+    ["Base weights", kind.bits ? kind.bits + "-bit" : null],
+    ["Parameters trained", kind.trainable && kind.total ? `${count(kind.trainable)} of ${count(kind.total)}` : null],
+    ["Examples", kind.examples ? count(kind.examples) : null], ["Rank", peft.r], ["Alpha", peft.lora_alpha],
     ["Dropout", peft.lora_dropout], ["Target modules", (peft.target_modules || []).join ? (peft.target_modules || []).join(", ") : peft.target_modules],
     ...Object.keys(cfg).filter(k => k !== "model").sort().map(k => [k, typeof cfg[k] === "object" ? JSON.stringify(cfg[k]) : cfg[k]]),
   ];

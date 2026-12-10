@@ -93,9 +93,15 @@ def write(line):
         failed("write")
 
 
-def start(total=None, framework=None, out_dir=None, peft=None, **config):
-    """Say what the run is: its total of steps and its configuration."""
+def start(total=None, framework=None, out_dir=None, peft=None, kind=None, **config):
+    """Say what the run is: its total of steps and its configuration.
+    `kind` holds what tells its kind: `trainer` (the trainer's class),
+    `pretrained`, `full`, `bits`, `trainable`, `total`, `examples`."""
     line = {"pid": os.getpid(), "time": time.time()}
+    kind = {k: plain(v) for k, v in (kind or {}).items()}
+    kind = {k: v for k, v in kind.items() if v is not None}
+    if kind:
+        line["kind"] = kind
     if isinstance(total, (int, float)) and math.isfinite(total) and total > 0:
         line["total"] = int(total)
     if framework:
@@ -151,11 +157,60 @@ def model_name(model):
     return name if isinstance(name, str) and name else None
 
 
+def bits_of(model):
+    """4 or 8 when the model's weights are loaded quantized, else None."""
+    if getattr(model, "is_loaded_in_4bit", False):
+        return 4
+    if getattr(model, "is_loaded_in_8bit", False):
+        return 8
+    q = getattr(getattr(model, "config", None), "quantization_config", None)
+    get = (lambda k: q.get(k)) if isinstance(q, dict) else (lambda k: getattr(q, k, None))
+    if q is not None:
+        if get("load_in_4bit"):
+            return 4
+        if get("load_in_8bit"):
+            return 8
+    return None
+
+
+def parameters_of(model):
+    """(trained, all) parameter counts, or (None, None)."""
+    try:
+        trained = total = 0
+        for p in model.parameters():
+            n = p.numel()
+            total += n
+            if p.requires_grad:
+                trained += n
+        return (trained, total) if total else (None, None)
+    except Exception:
+        return None, None
+
+
+def kind_of_model(model, trainer_class, examples=None, resumed=False):
+    """What tells a run's kind, read from its model and trainer."""
+    name = model_name(model)
+    adapters = isinstance(getattr(model, "peft_config", None), dict) and bool(model.peft_config)
+    trained, total = parameters_of(model) if model is not None else (None, None)
+    return {
+        "trainer": trainer_class,
+        # A model made from a config has no name; one loaded from a hub or a folder has.
+        "pretrained": bool(name) if model is not None else None,
+        "full": (not adapters) if model is not None else None,
+        "bits": bits_of(model),
+        "trainable": trained, "total": total, "examples": examples,
+        "resumed": True if resumed else None,
+    }
+
+
 def patch_transformers(module):
     """Every `transformers.Trainer` gets a callback that writes its logs."""
     from transformers.trainer_callback import TrainerCallback
 
     class Wrapped(TrainerCallback):
+        def __init__(self, trainer_class=None, examples=None):
+            self.trainer_class, self.examples = trainer_class, examples
+
         def on_train_begin(self, args, state, control, model=None, **kwargs):
             try:
                 if not getattr(state, "is_world_process_zero", True):
@@ -163,8 +218,10 @@ def patch_transformers(module):
                 config = {name: getattr(args, name, None) for name in ARGS}
                 if config.get("max_steps") is not None and config["max_steps"] <= 0:
                     config.pop("max_steps")
+                resumed = bool(getattr(args, "resume_from_checkpoint", None)) or getattr(state, "global_step", 0) > 0
                 start(total=getattr(state, "max_steps", None), framework="transformers",
-                      out_dir=getattr(args, "output_dir", None), peft=peft_of(model), model=model_name(model), **config)
+                      out_dir=getattr(args, "output_dir", None), peft=peft_of(model), model=model_name(model),
+                      kind=kind_of_model(model, self.trainer_class, self.examples, resumed), **config)
             except Exception:
                 failed("transformers.on_train_begin")
 
@@ -185,7 +242,12 @@ def patch_transformers(module):
     def __init__(self, *args, **kwargs):
         init(self, *args, **kwargs)
         try:
-            self.add_callback(Wrapped())
+            examples = None
+            try:
+                examples = len(self.train_dataset)
+            except Exception:
+                pass                     # a stream has no length
+            self.add_callback(Wrapped(type(self).__name__, examples))
         except Exception:
             failed("transformers.add_callback")
 
@@ -206,8 +268,11 @@ def patch_lightning(module):
                     return
                 total = getattr(trainer, "estimated_stepping_batches", None)
                 hparams = plain(dict(getattr(pl_module, "hparams", None) or {})) or {}
+                trained, count = parameters_of(pl_module)
                 start(total=total if isinstance(total, (int, float)) else None, framework="lightning",
                       out_dir=getattr(trainer, "default_root_dir", None), model=type(pl_module).__name__,
+                      kind={"trainer": "LightningTrainer", "trainable": trained, "total": count,
+                            "resumed": True if getattr(trainer, "ckpt_path", None) else None},
                       max_epochs=getattr(trainer, "max_epochs", None), **{k: v for k, v in hparams.items() if k != "model"})
             except Exception:
                 failed("lightning.on_train_start")
@@ -247,7 +312,57 @@ def patch_lightning(module):
     Trainer._train_wrap = True
 
 
+# --- stable-baselines3 ----------------------------------------------------
+
+SB3 = ["learning_rate", "n_steps", "batch_size", "n_epochs", "gamma", "gae_lambda", "ent_coef", "vf_coef", "n_envs", "buffer_size"]
+
+
+def patch_sb3_algorithm(module):
+    """Every stable-baselines3 algorithm says what it is when it learns."""
+    Base = module.BaseAlgorithm
+    if getattr(Base, "_train_wrap", False):
+        return
+    learn = Base.learn
+
+    def wrapped(self, total_timesteps, *args, **kwargs):
+        try:
+            done = getattr(self, "num_timesteps", 0) or 0
+            fresh = done == 0 or kwargs.get("reset_num_timesteps", True)
+            config = {name: getattr(self, name, None) for name in SB3}
+            env = getattr(getattr(getattr(self, "env", None), "unwrapped", None), "spec", None)
+            start(total=total_timesteps + (0 if fresh else done), framework="stable-baselines3",
+                  model=type(getattr(self, "policy", None)).__name__ if getattr(self, "policy", None) is not None else None,
+                  env=getattr(env, "id", None),
+                  kind={"trainer": type(self).__name__, "rl_from_scratch": bool(done == 0)}, **config)
+        except Exception:
+            failed("sb3.learn")
+        return learn(self, total_timesteps, *args, **kwargs)
+
+    Base.learn = wrapped
+    Base._train_wrap = True
+
+
+def patch_sb3_logger(module):
+    """What stable-baselines3 logs, at the timestep it logs it."""
+    Logger = module.Logger
+    if getattr(Logger, "_train_wrap", False):
+        return
+    dump = Logger.dump
+
+    def wrapped(self, step=0):
+        try:
+            log(step, **dict(getattr(self, "name_to_value", None) or {}))
+        except Exception:
+            failed("sb3.dump")
+        return dump(self, step)
+
+    Logger.dump = wrapped
+    Logger._train_wrap = True
+
+
 PATCHES = {
+    "stable_baselines3.common.base_class": patch_sb3_algorithm,
+    "stable_baselines3.common.logger": patch_sb3_logger,
     "transformers.trainer": patch_transformers,
     "lightning.pytorch.trainer.trainer": patch_lightning,
     "pytorch_lightning.trainer.trainer": patch_lightning,

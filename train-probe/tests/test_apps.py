@@ -67,7 +67,10 @@ class RunTrees(unittest.TestCase):
         lines = [c["cells"][0] for c in root["children"]]
         self.assertTrue(lines[0].startswith("> running   25%  loss 1.103"), lines[0])
         self.assertIn("6m left", lines[0])
-        self.assertTrue(lines[1].startswith("  ended    100%"), lines[1])
+        self.assertTrue(lines[0].endswith("lora-r16   tuning with QLoRA (4-bit, r=16), supervised"), lines[0])
+        # A run that earns rewards is read by its reward.
+        self.assertTrue(lines[1].startswith("  ended    100%  reward 187.4"), lines[1])
+        self.assertTrue(lines[2].rstrip().endswith("full-finetune"), lines[2])
         # A cursor on a run that is gone falls back to the first.
         self.assertEqual(apps.runs_tree(apps.SAMPLE_RUNS, "gone", "", False)["root"]["selected"], "w-sample")
         self.assertEqual(apps.runs_tree({"runs": []}, None, "", False)["root"]["type"], "text")
@@ -77,7 +80,8 @@ class RunTrees(unittest.TestCase):
 
     def test_one_run_shows_progress_charts_and_where_numbers_came_from(self):
         root = apps.run_tree(apps.SAMPLE_RUN, apps.SAMPLE_LOG, "updated", False)["root"]
-        self.assertEqual(find(root, "head")["text"], "running   transformers   meta-llama/Llama-3.2-3B   LORA r=16   GPU 0, 19.3 GB")
+        self.assertEqual(find(root, "head")["text"], "running   tuning with QLoRA (4-bit, r=16), supervised   meta-llama/Llama-3.2-3B   transformers   GPU 0, 19.3 GB")
+        self.assertEqual(find(root, "size")["text"], "trains 9.2M of 3.2B parameters (0.28%)   base loaded in 4-bit   51.8k examples")
         progress = find(root, "progress")
         self.assertEqual((progress["type"], progress["ratio"]), ("progress", 0.25))
         self.assertEqual(progress["label"], "step 250 of 1000   25%   2.08 steps/s   6m left")
@@ -95,6 +99,15 @@ class RunTrees(unittest.TestCase):
         self.assertIsNone(find(root, "log"))
         self.assertEqual(apps.run_tree(None, None, "", False)["root"]["type"], "text")
         self.assertEqual(apps.progress_words({"step": 40, "rate": 0.25}), "step 40   4.0 s/step")
+
+    def test_a_run_that_earns_rewards_shows_them_before_its_loss(self):
+        run = dict(apps.SAMPLE_RUN, charts={"loss": apps.SAMPLE_RUN["charts"]["loss"],
+                                            "reward": [{"name": "rollout/ep_rew_mean", "points": [[100, 20.0], [200, 90.0]]}]})
+        keys = [c["key"] for c in apps.run_tree(run, None, "", False)["root"]["children"] if c["key"].startswith("chart-")]
+        self.assertEqual(keys, ["chart-reward", "chart-loss"])
+        self.assertEqual([apps.count(n) for n in (950, 52000, 16800000, 3221924864)], ["950", "52k", "16.8M", "3.2B"])
+        self.assertEqual(apps.trained_words({"trainable": 3000, "total": 6000}), "trains 3k of 6k parameters (50%)")
+        self.assertEqual(apps.trained_words({}), "")
 
     def test_numbers(self):
         self.assertEqual([apps.number(v) for v in (None, 0, 1.10341, 0.00015, 123456.0, 2e-5)],

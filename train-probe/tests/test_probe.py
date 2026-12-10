@@ -164,6 +164,49 @@ class Parsing(unittest.TestCase):
         self.assertEqual(charts["lr"], [{"name": "learning_rate", "points": [[10, 1e-4]]}])
         self.assertNotIn("other", charts)
 
+    def test_a_run_is_described_by_what_tells_its_kind(self):
+        def kind(told=None, peft=None, config=None, command=None, metrics=()):
+            run = {"told": told, "peft": peft, "config": config or {}, "command": command,
+                   "points": [{"step": 1, "metrics": {m: 1.0 for m in metrics}}] if metrics else []}
+            return probe.describe(run)
+
+        lora = {"peft_type": "LORA", "r": 16, "base_model_name_or_path": "meta/llama"}
+        # From the hook: exact.
+        k = kind({"trainer": "SFTTrainer", "pretrained": True, "full": False, "bits": 4, "trainable": 10, "total": 1000, "examples": 50}, lora)
+        self.assertEqual(k["label"], "tuning with QLoRA (4-bit, r=16), supervised")
+        self.assertEqual((k["stage"], k["method"], k["base"], k["bits"], k["trainable"], k["examples"]), ("tuning", "QLoRA", "meta/llama", 4, 10, 50))
+        self.assertEqual(kind({"trainer": "Trainer", "pretrained": True, "full": False}, lora)["label"], "tuning with LoRA (r=16), supervised")
+        self.assertEqual(kind({"trainer": "Trainer", "pretrained": True, "full": True})["label"], "full fine-tuning, supervised")
+        self.assertEqual(kind({"trainer": "Trainer", "pretrained": False, "full": True})["label"], "training from scratch, supervised")
+        self.assertEqual(kind({"trainer": "Trainer", "pretrained": True, "full": True, "resumed": True})["label"], "full fine-tuning, resumed, supervised")
+        self.assertEqual(kind({"trainer": "DPOTrainer", "pretrained": True, "full": False}, dict(lora, use_dora=True))["label"],
+                         "tuning with DoRA (r=16), preference tuning (DPO)")
+        self.assertEqual(kind({"trainer": "GRPOTrainer", "pretrained": True, "full": False}, lora)["label"],
+                         "tuning with LoRA (r=16), reinforcement learning (GRPO)")
+        self.assertEqual(kind({"trainer": "PPO", "rl_from_scratch": True})["label"], "training from scratch, reinforcement learning (PPO)")
+        self.assertEqual(kind({"trainer": "PPO", "rl_from_scratch": False})["label"], "continuing, reinforcement learning (PPO)")
+        self.assertEqual(kind({"trainer": "RewardTrainer", "pretrained": True, "full": True})["label"], "full fine-tuning, reward model")
+        # Without the hook: the files, the metric names, the command line.
+        self.assertEqual(kind(peft={"peft_type": "IA3"})["label"], "tuning with IA³")
+        self.assertEqual(kind(peft=lora, command=["python", "train.py", "--load_in_4bit"])["label"], "tuning with QLoRA (4-bit, r=16)")
+        self.assertEqual(kind(metrics=["rewards/chosen", "rewards/rejected", "loss"])["aim"], "preference tuning")
+        self.assertEqual(kind(metrics=["rollout/ep_rew_mean", "train/value_loss"])["aim"], "reinforcement learning")
+        self.assertEqual(kind(command=["python", "/x/run_dpo.py"])["aim"], "preference tuning (DPO)")
+        self.assertEqual(kind(command=["python", "qlora.py"], config={"model": "meta/llama"})["label"], "tuning with QLoRA (4-bit)")
+        self.assertEqual(kind(config={"model": "meta/llama"}, command=["python", "train.py"])["label"], "tuning")
+        # Nothing tells: nothing is said.
+        nothing = kind(command=["python", "train.py"], metrics=["loss"])
+        self.assertEqual((nothing["label"], nothing["stage"], nothing["method"], nothing["aim"]), ("", None, None, None))
+        # A word inside another is not the word.
+        self.assertIsNone(kind(command=["python", "explorer.py", "--support", "x"])["aim"])
+
+    def test_rewards_have_a_chart_of_their_own(self):
+        kinds = {n: probe.kind_of(n) for n in ("reward", "rollout/ep_rew_mean", "rewards/chosen", "charts/episodic_return",
+                                               "rewards/accuracies", "train/value_loss", "train/approx_kl")}
+        self.assertEqual(kinds, {"reward": "reward", "rollout/ep_rew_mean": "reward", "rewards/chosen": "reward",
+                                 "charts/episodic_return": "reward", "rewards/accuracies": "other",
+                                 "train/value_loss": "loss", "train/approx_kl": "other"})
+
     def test_thinning_keeps_peaks(self):
         rows = [(float(i), 5.0) for i in range(1000)]
         rows[503] = (503.0, 99.0)
