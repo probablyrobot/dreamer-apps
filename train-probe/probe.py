@@ -555,7 +555,7 @@ def finish(run):
     return run
 
 
-def wrapped_run(folder):
+def wrapped_run(folder, proc="/proc"):
     """A run train-wrap wrote: meta.json, metrics.jsonl, and end.json."""
     meta = json_file(os.path.join(folder, "meta.json"))
     if not isinstance(meta, dict):
@@ -603,7 +603,7 @@ def wrapped_run(folder):
         run["state"] = "failed" if end.get("error") else "finished"
         run["ended"] = end.get("time")
         run["error"] = end.get("error")
-    elif run["pid"] and not os.path.isdir("/proc/%d" % run["pid"]) and os.path.isdir("/proc"):
+    elif run["pid"] and os.path.isdir(proc) and not os.path.isdir(os.path.join(proc, str(run["pid"]))):
         # It stopped without saying so.
         run["state"] = "ended"
     log = os.path.join(folder, "output.log")
@@ -690,6 +690,11 @@ def discovered_run(p, gpu):
     read_files(run, started - 1)
     if run["log"]:
         said = from_output(tail(run["log"]) or "")
+        # A progress bar is newer than the last checkpoint: its step wins.
+        if said["step"] is not None and (run["step"] is None or said["step"] > run["step"]):
+            run["step"], run["sources"]["step"] = said["step"], "output"
+            if said["total"]:
+                run["total"], run["sources"]["total"] = said["total"], "output"
         merge(run, said, "output")
     return run
 
@@ -780,7 +785,9 @@ def describe(run):
         kind["stage"] = "tuning"
     elif told.get("pretrained") is not None:
         kind["stage"] = "tuning" if told["pretrained"] else "training from scratch"
-    elif base:
+    elif base and not told.get("trainer"):
+        # A base model named on the command line. A hook that could not say
+        # names the model's class there, which is no base.
         kind["stage"] = "tuning"
     if kind["stage"] == "tuning" and isinstance(base, str):
         kind["base"] = base
@@ -800,8 +807,8 @@ def describe(run):
             aim = "reinforcement learning"
         if aim is None and words & {"sft"}:
             aim = "supervised"
-    if aim is None and told.get("trainer"):
-        aim = "supervised"                  # a plain trainer minimises a loss over examples
+    if aim is None and told.get("trainer") and told.get("pretrained") is not None:
+        aim = "supervised"                  # a plain transformers trainer minimises a loss over examples
     kind["aim"] = aim
     for key in ("trainable", "total", "examples"):
         if isinstance(told.get(key), int) and told[key] > 0:
@@ -916,7 +923,7 @@ class Probe:
                     a["run"] = run["id"]
         if os.path.isdir(self.runs_dir):
             for folder in sorted(glob.glob(os.path.join(glob.escape(self.runs_dir), "*"))):
-                run = wrapped_run(folder) if os.path.isdir(folder) else None
+                run = wrapped_run(folder, self.proc) if os.path.isdir(folder) else None
                 if not run:
                     continue
                 # The same process found on the GPU: the wrapper's numbers

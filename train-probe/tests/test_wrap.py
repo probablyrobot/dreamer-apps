@@ -66,7 +66,17 @@ FAKES = {
             def __init__(self, policy, env, learning_rate=3e-4):
                 self.policy, self.env, self.learning_rate = policy, env, learning_rate
                 self.num_timesteps, self.logger, self.gamma = 0, Logger(), 0.99
+            def _setup_learn(self, total_timesteps, callback=None, reset_num_timesteps=True):
+                self._total_timesteps = total_timesteps
+                return total_timesteps, callback
+    """,
+    "stable_baselines3/ppo.py": """
+        from .common.base_class import BaseAlgorithm
+
+        class PPO(BaseAlgorithm):
+            # As in the library: each algorithm has a learn of its own, which begins with _setup_learn.
             def learn(self, total_timesteps, reset_num_timesteps=True):
+                total_timesteps, _ = self._setup_learn(total_timesteps, None, reset_num_timesteps)
                 for n in range(1, 4):
                     self.num_timesteps += total_timesteps // 3
                     self.logger.record("rollout/ep_rew_mean", 10.0 * n)
@@ -74,7 +84,6 @@ FAKES = {
                     self.logger.dump(step=self.num_timesteps)
                 return self
     """,
-    "stable_baselines3/ppo.py": "from .common.base_class import BaseAlgorithm\nclass PPO(BaseAlgorithm):\n    pass\n",
     "lightning/__init__.py": "",
     "lightning/pytorch/__init__.py": "from .trainer.trainer import Trainer\nfrom .callbacks import Callback\n",
     "lightning/pytorch/callbacks.py": "class Callback:\n    pass\n",
@@ -281,7 +290,10 @@ class Wrapping(unittest.TestCase):
         self.assertEqual([s["step"] for s in steps], [5, 10, 15, 20, 20])
         self.assertEqual(steps[0]["metrics"], {"train_loss": 0.4})
         self.assertEqual(steps[4]["metrics"], {"train_loss": 0.1, "val_loss": 0.25})
-        self.assertEqual(probe.wrapped_run(self.run_folder())["name"], "fit")
+        run = probe.finish(probe.wrapped_run(self.run_folder()))
+        self.assertEqual(run["name"], "fit")
+        # Lightning trains anything: what its hook cannot tell is not said.
+        self.assertEqual((run["kind"]["label"], run["kind"]["stage"], run["kind"]["aim"]), ("", None, None))
 
     def test_a_hand_written_loop_logs_with_one_call_and_nothing_without_the_wrapper(self):
         script = self.script(PLAIN_RUN)

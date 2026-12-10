@@ -258,12 +258,13 @@ class Probing(unittest.TestCase):
         run = p.run(runs[0]["id"])
         self.assertEqual(run["name"], "train.py")
         self.assertEqual(run["framework"], "transformers")
-        # The checkpoint is older than the output: each number says where
-        # it came from.
-        self.assertEqual((run["step"], run["total"]), (200, 1000))
-        self.assertEqual(run["sources"]["step"], "checkpoint")
+        # The progress bar is newer than the checkpoint, so the step is the
+        # bar's and the metrics the checkpoint's: each says where it came from.
+        self.assertEqual((run["step"], run["total"]), (250, 1000))
+        self.assertEqual(run["sources"]["step"], "output")
+        self.assertEqual(run["sources"]["points"], "checkpoint")
         self.assertEqual(run["sources"]["rate"], "output")
-        self.assertAlmostEqual(run["eta"], 800 / 2.08, places=3)
+        self.assertAlmostEqual(run["eta"], 750 / 2.08, places=3)
         self.assertEqual(run["peft"]["r"], 8)
         self.assertEqual([c["step"] for c in run["checkpoints"]], [200])
         self.assertEqual(run["last"], {"loss": 1.1})
@@ -276,7 +277,7 @@ class Probing(unittest.TestCase):
         fake_smi(self.dir, apps="")
         p.sample(now=2_000_000_010.0)
         ended = p.run(run["id"])
-        self.assertEqual((ended["state"], ended["step"], ended["eta"]), ("ended", 200, None))
+        self.assertEqual((ended["state"], ended["step"], ended["eta"]), ("ended", 250, None))
         again = probe.Probe(self.path("state"), self.path("runs"), fake_smi(self.dir, apps=""), proc)
         self.assertEqual(again.run(run["id"])["state"], "ended")
 

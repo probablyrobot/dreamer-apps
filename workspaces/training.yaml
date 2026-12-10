@@ -1,0 +1,44 @@
+# A session for training on a machine with a GPU: a shell on the left, for
+# an agent harness or the training itself, and on the right the GPUs, the
+# runs, and the run chosen.
+#
+#   dream workspace up workspaces/training.yaml      (from this repository)
+#
+# Needs these apps installed: probablyrobot.train-probe, probablyrobot.gpu,
+# probablyrobot.train-runs, probablyrobot.train-run.
+#
+# The first window shows the apps' own views, which read the same in the
+# desktop, in a plain terminal, and in a window on another machine. The
+# second shows their web pages: those are drawn by the desktop you sit at,
+# also when this session is on another machine.
+version: 1
+name: training
+windows:
+  - name: train
+    layout:
+      split: horizontal
+      panes:
+        - run: ""
+          focus: true
+          size: 58%
+        - split: vertical
+          panes:
+            - app: probablyrobot.gpu
+              size: 36%
+            - app: probablyrobot.train-runs
+              size: 20%
+            - app: probablyrobot.train-run
+  - name: pages
+    layout:
+      split: horizontal
+      panes:
+        - run: ""
+          focus: true
+          size: 45%
+        - split: vertical
+          panes:
+            - web: http://localhost:47620/gpu.html
+              size: 38%
+            - web: http://localhost:47620/runs.html
+              size: 18%
+            - web: http://localhost:47620/run.html

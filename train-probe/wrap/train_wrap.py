@@ -318,27 +318,36 @@ SB3 = ["learning_rate", "n_steps", "batch_size", "n_epochs", "gamma", "gae_lambd
 
 
 def patch_sb3_algorithm(module):
-    """Every stable-baselines3 algorithm says what it is when it learns."""
+    """Every stable-baselines3 algorithm says what it is when it starts to
+    learn. Each algorithm has a `learn` of its own; all of them begin with
+    `_setup_learn`."""
     Base = module.BaseAlgorithm
     if getattr(Base, "_train_wrap", False):
         return
-    learn = Base.learn
+    setup = Base._setup_learn
 
     def wrapped(self, total_timesteps, *args, **kwargs):
+        done = getattr(self, "num_timesteps", 0) or 0
+        result = setup(self, total_timesteps, *args, **kwargs)
         try:
-            done = getattr(self, "num_timesteps", 0) or 0
-            fresh = done == 0 or kwargs.get("reset_num_timesteps", True)
             config = {name: getattr(self, name, None) for name in SB3}
-            env = getattr(getattr(getattr(self, "env", None), "unwrapped", None), "spec", None)
-            start(total=total_timesteps + (0 if fresh else done), framework="stable-baselines3",
+            if not isinstance(config.get("learning_rate"), (int, float)):
+                config.pop("learning_rate", None)       # a schedule, not a number
+            env = getattr(self, "env", None)
+            spec = None
+            try:
+                spec = env.get_attr("spec")[0] if hasattr(env, "get_attr") else getattr(env, "spec", None)
+            except Exception:
+                pass
+            start(total=getattr(self, "_total_timesteps", None) or total_timesteps, framework="stable-baselines3",
                   model=type(getattr(self, "policy", None)).__name__ if getattr(self, "policy", None) is not None else None,
-                  env=getattr(env, "id", None),
+                  env=getattr(spec, "id", None),
                   kind={"trainer": type(self).__name__, "rl_from_scratch": bool(done == 0)}, **config)
         except Exception:
-            failed("sb3.learn")
-        return learn(self, total_timesteps, *args, **kwargs)
+            failed("sb3.setup_learn")
+        return result
 
-    Base.learn = wrapped
+    Base._setup_learn = wrapped
     Base._train_wrap = True
 
 

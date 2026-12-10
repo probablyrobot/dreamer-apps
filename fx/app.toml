@@ -7,7 +7,7 @@
 # the first time it runs.
 schema_version = 2
 id = "probablyrobot.fx"
-version = "0.3.0"
+version = "0.3.1"
 title = "FX"
 capabilities = ["process"]
 
