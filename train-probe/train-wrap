@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+"""train-wrap: run a training so train-probe sees every step.
+
+    train-wrap [--name NAME] COMMAND [ARGUMENT...]
+    train-wrap python train.py --output_dir out
+    train-wrap --name lora-r16 accelerate launch train.py
+
+The command runs as it would without train-wrap: same terminal, same
+input, same exit status. Inside it, transformers' and Lightning's
+trainers get a callback that writes each logged step to the run's folder
+(`~/.local/state/train-runs/RUN/`); a hand-written loop can call
+`train_wrap.log(step, loss=...)`. Nothing in the training script changes.
+If a hook fails, the training goes on and the failure is written to
+`hook-errors.log` there.
+"""
+
+import json
+import os
+import signal
+import sys
+import time
+
+HERE = os.path.dirname(os.path.realpath(__file__))
+WRAP = os.path.join(HERE, "wrap")
+
+
+def state_home():
+    return os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state")
+
+
+def name_of(argv):
+    """A name for the run from its command: the script, or the program."""
+    for a in argv[1:]:
+        if a.endswith(".py"):
+            return os.path.splitext(os.path.basename(a))[0]
+    words = [os.path.basename(a) for a in argv[:3] if not a.startswith("-")]
+    return " ".join(words) or "run"
+
+
+def write_json(path, value):
+    with open(path + ".tmp", "w") as f:
+        json.dump(value, f)
+    os.replace(path + ".tmp", path)
+
+
+def with_terminal(argv, env, log_path):
+    """Run the command on a terminal of its own that mirrors ours, keeping
+    a copy of what it prints. Returns its wait status and its pid."""
+    import fcntl
+    import pty
+    import select
+    import termios
+    import tty
+
+    pid, master = pty.fork()
+    if pid == 0:
+        try:
+            os.execvpe(argv[0], argv, env)
+        except OSError as e:
+            sys.stderr.write("train-wrap: %s: %s\n" % (argv[0], e.strerror))
+            os._exit(127)
+
+    def resize(*_):
+        try:
+            fcntl.ioctl(master, termios.TIOCSWINSZ, fcntl.ioctl(1, termios.TIOCGWINSZ, b"\0" * 8))
+        except OSError:
+            pass
+
+    resize()
+    signal.signal(signal.SIGWINCH, resize)
+    # Ctrl-c and the like are typed into the command's terminal, which
+    # sends them to the command: ours passes keys through raw.
+    saved = None
+    if os.isatty(0):
+        saved = termios.tcgetattr(0)
+        tty.setraw(0)
+    watched = [master, 0] if os.isatty(0) else [master]
+    try:
+        with open(log_path, "ab") as log:
+            while True:
+                try:
+                    ready, _, _ = select.select(watched, [], [])
+                except InterruptedError:
+                    continue
+                if master in ready:
+                    try:
+                        data = os.read(master, 65536)
+                    except OSError:
+                        data = b""
+                    if not data:
+                        break
+                    os.write(1, data)
+                    log.write(data)
+                    log.flush()
+                if 0 in ready:
+                    data = os.read(0, 4096)
+                    if data:
+                        os.write(master, data)
+                    else:
+                        watched.remove(0)
+    finally:
+        if saved is not None:
+            termios.tcsetattr(0, termios.TCSADRAIN, saved)
+    return os.waitpid(pid, 0)[1], pid
+
+
+def main(argv):
+    name = None
+    while argv and argv[0].startswith("-"):
+        if argv[0] in ("-h", "--help"):
+            print(__doc__.strip())
+            return 0
+        if argv[0] == "--name" and len(argv) > 1:
+            name, argv = argv[1], argv[2:]
+        elif argv[0].startswith("--name="):
+            name, argv = argv[0][7:], argv[1:]
+        elif argv[0] == "--":
+            argv = argv[1:]
+            break
+        else:
+            sys.exit("train-wrap: unknown option %s" % argv[0])
+    if not argv:
+        sys.exit("usage: train-wrap [--name NAME] COMMAND [ARGUMENT...]")
+
+    started = time.time()
+    run = os.path.join(state_home(), "train-runs", "%s-%04x" % (time.strftime("%Y%m%d-%H%M%S"), os.getpid() & 0xFFFF))
+    env = dict(os.environ)
+    try:
+        os.makedirs(run, mode=0o700)
+        env["TRAIN_WRAP_RUN"] = run
+        env["PYTHONPATH"] = WRAP + (os.pathsep + env["PYTHONPATH"] if env.get("PYTHONPATH") else "")
+        # A progress bar is written as it goes, also into a file.
+        env.setdefault("PYTHONUNBUFFERED", "1")
+    except OSError as e:
+        # The training matters more than watching it.
+        sys.stderr.write("train-wrap: not recording this run: %s\n" % e)
+        run = None
+
+    def meta(pid):
+        write_json(os.path.join(run, "meta.json"), {
+            "name": name or name_of(argv), "argv": argv, "cwd": os.getcwd(), "started": started, "pid": pid})
+
+    if run and os.isatty(1):
+        # meta.json first, so the run is listed while it loads; the pid follows.
+        meta(None)
+        status, pid = with_terminal(argv, env, os.path.join(run, "output.log"))
+        meta(pid)
+    else:
+        import subprocess
+        try:
+            child = subprocess.Popen(argv, env=env)
+        except OSError as e:
+            sys.stderr.write("train-wrap: %s: %s\n" % (argv[0], e.strerror))
+            child = None
+        if run:
+            meta(child.pid if child else None)
+        if child is None:
+            status = 127 << 8
+        else:
+            # Signals for the command reach it through the terminal or the
+            # caller; this process waits for it whatever arrives here.
+            for sig in (signal.SIGINT, signal.SIGTERM, signal.SIGHUP):
+                signal.signal(sig, lambda n, _: child.send_signal(n))
+            code = child.wait()
+            status = (-code) if code < 0 else code << 8
+
+    if os.WIFSIGNALED(status):
+        n = os.WTERMSIG(status)
+        code, error = 128 + n, "killed by %s" % signal.Signals(n).name
+    else:
+        code = os.WEXITSTATUS(status)
+        error = None if code == 0 else "exited with status %d" % code
+    if run:
+        try:
+            write_json(os.path.join(run, "end.json"), {"time": time.time(), "status": code, "error": error})
+        except OSError:
+            pass
+    return code
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
