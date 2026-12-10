@@ -1045,6 +1045,20 @@ def thin(rows_, most):
 
 # --- the server -----------------------------------------------------------
 
+def stamp():
+    """What tells one copy of this program from another: its files' times."""
+    here = os.path.dirname(os.path.abspath(__file__))
+    times = []
+    for name in ("probe.py", "apps.py"):
+        try:
+            times.append(os.path.getmtime(os.path.join(here, name)))
+        except OSError:
+            pass
+    return "%.3f" % max(times) if times else ""
+
+
+STARTED_AS = stamp()
+
 LOOPBACK = ("127.0.0.1", "localhost", "[::1]")
 
 
@@ -1090,6 +1104,8 @@ class Handler(http.server.BaseHTTPRequestHandler):
         parts = [urllib.parse.unquote(p) for p in url.path.split("/") if p]
         probe = self.probe
         try:
+            if parts == ["v1", "about"]:
+                return self.answer(200, {"pid": os.getpid(), "stamp": STARTED_AS})
             if parts == ["v1", "gpu"]:
                 return self.answer(200, probe.gpu())
             if parts == ["v1", "gpu", "history"]:

@@ -13,6 +13,8 @@
 # also when this session is on another machine.
 version: 1
 name: training
+# The shells start in your home folder; change it to where you train.
+root: "~"
 windows:
   - name: train
     layout:

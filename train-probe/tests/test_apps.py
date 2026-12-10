@@ -88,23 +88,26 @@ class RunTrees(unittest.TestCase):
         self.assertEqual([s["name"] for s in find(root, "chart-loss")["series"]], ["eval_loss", "loss"])
         self.assertIsNotNone(find(root, "chart-lr"))
         self.assertIsNone(find(root, "chart-other"))
-        self.assertEqual(find(root, "sources")["text"], "read: metrics from wrapper, rate from wrapper, step from wrapper")
-        self.assertEqual(len(find(root, "log")["children"]), 2)
+        self.assertEqual(find(root, "foot")["text"], "read from wrapper   checkpoints at 100, 200")
+        # The newest line of its output; the rest is on the page.
+        self.assertEqual(find(root, "output")["text"], "25%|##5       | 250/1000 [02:00<06:00,  2.08it/s]")
 
     def test_a_run_that_reports_little_says_so(self):
         run = {"id": "p-1-1", "name": "train.py", "state": "ended", "step": None, "total": None, "last": {}, "error": "killed"}
         root = apps.run_tree(run, None, "updated", False)["root"]
         self.assertEqual(find(root, "progress"), {"key": "progress", "type": "text", "text": "no progress reported yet"})
         self.assertEqual(find(root, "error")["text"], "ended with: killed")
-        self.assertIsNone(find(root, "log"))
+        self.assertIsNone(find(root, "output"))
         self.assertEqual(apps.run_tree(None, None, "", False)["root"]["type"], "text")
         self.assertEqual(apps.progress_words({"step": 40, "rate": 0.25}), "step 40   4.0 s/step")
 
     def test_a_run_that_earns_rewards_shows_them_before_its_loss(self):
         run = dict(apps.SAMPLE_RUN, charts={"loss": apps.SAMPLE_RUN["charts"]["loss"],
                                             "reward": [{"name": "rollout/ep_rew_mean", "points": [[100, 20.0], [200, 90.0]]}]})
-        keys = [c["key"] for c in apps.run_tree(run, None, "", False)["root"]["children"] if c["key"].startswith("chart-")]
-        self.assertEqual(keys, ["chart-reward", "chart-loss"])
+        tabs = find(apps.run_tree(run, None, "", False)["root"], "charts")
+        self.assertEqual((tabs["type"], tabs["active"], [c["key"] for c in tabs["children"]]), ("tabs", 0, ["chart-reward", "chart-loss"]))
+        # Right turns to the next chart, and round again.
+        self.assertEqual([find(apps.run_tree(run, None, "", False, tab)["root"], "charts")["active"] for tab in (1, 2, -1)], [1, 0, 1])
         self.assertEqual([apps.count(n) for n in (950, 52000, 16800000, 3221924864)], ["950", "52k", "16.8M", "3.2B"])
         self.assertEqual(apps.trained_words({"trainable": 3000, "total": 6000}), "trains 3k of 6k parameters (50%)")
         self.assertEqual(apps.trained_words({}), "")

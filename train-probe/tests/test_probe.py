@@ -383,6 +383,8 @@ class Serving(unittest.TestCase):
             self.assertEqual(e.exception.code, want, headers)
             e.exception.close()
         self.assertEqual(self.get("/runs.html")[0], 200)
+        about = json.loads(self.get("/v1/about")[1])
+        self.assertEqual((about["pid"], about["stamp"]), (os.getpid(), probe.stamp()))
         with urllib.request.urlopen("http://127.0.0.1:%d/v1/events" % self.port, timeout=5) as r:
             self.assertEqual(r.headers["Content-Type"], "text/event-stream")
             self.assertEqual(r.readline(), b"event: sample\n")
