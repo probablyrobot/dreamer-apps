@@ -150,6 +150,20 @@ class Parsing(unittest.TestCase):
         self.assertEqual(probe.option(argv, ["--output_dir"]), "out")
         self.assertEqual(probe.option(argv, ["--model", "--model_name_or_path"]), "meta/llama")
 
+    def test_metrics_go_to_the_chart_they_belong_on(self):
+        kinds = {n: probe.kind_of(n) for n in ("loss", "eval_loss", "train/loss", "learning_rate", "lr-AdamW", "eval_accuracy",
+                                               "grad_norm", "eval_runtime", "train_samples_per_second", "epoch", "total_flos")}
+        self.assertEqual(kinds, {"loss": "loss", "eval_loss": "loss", "train/loss": "loss", "learning_rate": "lr", "lr-AdamW": "lr",
+                                 "eval_accuracy": "other", "grad_norm": "other", "eval_runtime": None,
+                                 "train_samples_per_second": None, "epoch": None, "total_flos": None})
+        points = [{"step": 10, "metrics": {"loss": 2.0, "learning_rate": 1e-4, "eval_runtime": 3.0}},
+                  {"step": 20, "metrics": {"loss": 1.5, "eval_loss": 1.8, "bad": float("nan")}},
+                  {"step": None, "metrics": {"loss": 9.0}}]
+        charts = probe.charts_of(points)
+        self.assertEqual(charts["loss"], [{"name": "eval_loss", "points": [[20, 1.8]]}, {"name": "loss", "points": [[10, 2.0], [20, 1.5]]}])
+        self.assertEqual(charts["lr"], [{"name": "learning_rate", "points": [[10, 1e-4]]}])
+        self.assertNotIn("other", charts)
+
     def test_thinning_keeps_peaks(self):
         rows = [(float(i), 5.0) for i in range(1000)]
         rows[503] = (503.0, 99.0)
@@ -250,6 +264,13 @@ class Probing(unittest.TestCase):
         self.assertEqual(run["gpu"], 0)
         self.assertEqual([a.get("run") for a in p.gpu()["processes"] if a["pid"] == 4242], ["w-20261210-abc"])
 
+        # The one-run view shows the chosen run while it is known, else the newest running one.
+        self.assertEqual(p.selected(), "w-20261210-abc")
+        self.assertFalse(p.select("nope"))
+        shown = p.shown("w-20261210-abc")
+        self.assertEqual(shown["points"], 4)
+        self.assertEqual(shown["charts"]["loss"][0]["points"][0], [10, 2.0])
+
         with open(os.path.join(folder, "end.json"), "w") as f:
             json.dump({"time": 130.0, "error": "CUDA out of memory"}, f)
         p.sample()
@@ -310,6 +331,14 @@ class Serving(unittest.TestCase):
                 self.get(path, host)
             self.assertEqual(e.exception.code, want, path)
             e.exception.close()
+        # Choosing a run is for this server's own pages only.
+        for headers, want in [({"Origin": "https://evil.example"}, 403), ({"Host": "evil.example"}, 403), ({}, 404)]:
+            req = urllib.request.Request("http://127.0.0.1:%d/v1/select" % self.port, data=b'{"id": "nope"}', headers=headers)
+            with self.assertRaises(urllib.error.HTTPError) as e:
+                urllib.request.urlopen(req, timeout=5)
+            self.assertEqual(e.exception.code, want, headers)
+            e.exception.close()
+        self.assertEqual(self.get("/runs.html")[0], 200)
         with urllib.request.urlopen("http://127.0.0.1:%d/v1/events" % self.port, timeout=5) as r:
             self.assertEqual(r.headers["Content-Type"], "text/event-stream")
             self.assertEqual(r.readline(), b"event: sample\n")

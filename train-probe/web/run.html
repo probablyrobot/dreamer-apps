@@ -1,0 +1,219 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Training run</title>
+<link rel="stylesheet" href="/base.css">
+<link rel="stylesheet" href="/vendor/uPlot.min.css">
+<style>
+  :root { --violet: #a78bfa; }
+  @media (prefers-color-scheme: light) { :root { --violet: #7453d6; } }
+  .top { flex: none; padding: 12px 14px 0; }
+  .title { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+  .title h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+  .title .about { color: var(--muted); }
+  .progress { margin-top: 10px; }
+  .progress .bar { height: 6px; border-radius: 3px; background: var(--line); overflow: hidden; }
+  .progress .bar i { display: block; height: 100%; border-radius: 3px; background: var(--cool); }
+  .progress.done .bar i { background: var(--muted); }
+  .progress .words { display: flex; gap: 16px; flex-wrap: wrap; margin-top: 6px; }
+  .progress .words b { font-size: 20px; font-weight: 600; letter-spacing: -.02em; }
+  .progress .words span { color: var(--muted); align-self: flex-end; padding-bottom: 2px; }
+  .progress .words .grow { flex: 1; }
+  main { flex: 1; min-height: 0; padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .charts { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 12px; }
+  .chart { padding: 10px 12px 6px; min-width: 0; }
+  .chart header { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+  .chart h2 { margin: 0; font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); display: block; }
+  .chart .keys { display: flex; gap: 10px; flex-wrap: wrap; flex: 1; font-size: 11px; color: var(--muted); }
+  .chart .keys i { display: inline-block; width: 8px; height: 2px; vertical-align: middle; margin-right: 4px; background: var(--c); }
+  .chart .keys b { color: var(--text); font-weight: 600; margin-left: 3px; }
+  .plot { height: 190px; position: relative; }
+  .plot .u-legend { display: none; }
+  .tip { position: absolute; pointer-events: none; z-index: 2; padding: 3px 7px; border-radius: 5px; font-size: 10.5px; line-height: 1.4;
+         background: var(--text); color: var(--bg); white-space: nowrap; top: 4px; }
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 12px; }
+  .facts section { padding: 10px 12px; min-width: 0; }
+  .facts h2 { margin: 0 0 6px; font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); display: block; }
+  dl { margin: 0; display: grid; grid-template-columns: auto minmax(0, 1fr); gap: 3px 12px; }
+  dt { color: var(--muted); white-space: nowrap; }
+  dd { margin: 0; overflow-wrap: anywhere; }
+  .log { padding: 10px 12px; }
+  .log h2 { margin: 0 0 6px; font-size: 11.5px; font-weight: 500; letter-spacing: 0; text-transform: none; color: var(--muted); display: block; }
+  pre { margin: 0; font: 11px/1.45 ui-monospace, "SF Mono", Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 260px; overflow: auto; color: var(--muted); }
+  .empty { padding: 22px 14px; color: var(--muted); }
+  .problem { color: var(--down); margin-top: 6px; }
+</style>
+</head>
+<body>
+<div class="top" id="top"></div>
+<main class="scroll">
+  <div class="empty" id="empty" hidden>No training run to show yet.</div>
+  <div class="charts" id="charts"></div>
+  <div class="facts" id="facts"></div>
+  <div class="card log" id="log" hidden><h2>Output</h2><pre id="out"></pre></div>
+</main>
+<div class="foot"><i class="live off" id="live"></i>
+  <span class="grow" id="note">Connecting…</span>
+  <button class="chip" id="smooth" aria-pressed="false" title="An exponential moving average of the loss, α = 0.3">Smooth loss</button>
+</div>
+<script src="/vendor/uPlot.iife.min.js"></script>
+<script src="/probe.js"></script>
+<script>
+"use strict";
+const CHARTS = [["loss", "Loss"], ["lr", "Learning rate"], ["other", "Other metrics"]];
+const COLORS = ["--cool", "--warm", "--up", "--violet", "--down", "--muted"];
+// A run named in the address stays; without one the page follows the run chosen in the runs list.
+const pinned = new URLSearchParams(location.search).get("id");
+let run = null, plots = {}, smooth = false, shownFor = "", loading = false, logAtEnd = true;
+try { smooth = localStorage.getItem("run.smooth") === "1"; } catch (_) {}
+$("#smooth").setAttribute("aria-pressed", smooth);
+$("#smooth").onclick = () => {
+  smooth = !smooth;
+  try { localStorage.setItem("run.smooth", smooth ? "1" : "0"); } catch (_) {}
+  $("#smooth").setAttribute("aria-pressed", smooth);
+  shownFor = ""; charts();
+};
+
+function ema(points) {
+  let last = null;
+  return points.map(([x, y]) => { last = last == null ? y : 0.3 * y + 0.7 * last; return [x, last]; });
+}
+
+function head() {
+  if (!run) { $("#top").innerHTML = ""; return; }
+  const s = share(run), peft = run.peft || {}, cfg = run.config || {};
+  const about = [run.framework, cfg.model || peft.base_model_name_or_path,
+    peft.peft_type ? peft.peft_type + (peft.r != null ? " r=" + peft.r : "") : null,
+    run.gpu != null ? "GPU " + run.gpu + (run.gpu_mem != null ? ", " + (run.gpu_mem / 1024).toFixed(1) + " GB" : "") : null].filter(Boolean);
+  const rate = run.rate ? (run.rate >= 1 ? run.rate.toFixed(2) + " steps/s" : (1 / run.rate).toFixed(1) + " s/step") : null;
+  const now = Date.now() / 1000;
+  document.title = (s == null ? "" : Math.round(s * 100) + "% ") + (run.name || "Training run");
+  $("#top").innerHTML = `
+    <div class="title">${statePill(run.state)}<h1>${esc(run.name || run.id)}</h1><span class="about">${about.map(esc).join("   ")}</span></div>
+    ${run.error ? `<div class="problem">Ended with: ${esc(run.error)}</div>` : ""}
+    <div class="progress${run.state === "running" ? "" : " done"}">
+      ${s == null ? "" : `<div class="bar"><i style="width:${(s * 100).toFixed(1)}%"></i></div>`}
+      <div class="words">
+        <b>${run.step == null ? "No progress reported yet" : run.total ? `${run.step} of ${run.total} steps` : `step ${run.step}`}</b>
+        ${s == null ? "" : `<span>${Math.round(s * 100)}%</span>`}
+        ${rate ? `<span>${rate}</span>` : ""}
+        ${run.eta != null ? `<span>${age(run.eta)} left</span>` : ""}
+        <span class="grow"></span>
+        ${run.started ? `<span>${run.ended ? "ran for " + age(run.ended - run.started) : "running for " + age(now - run.started)}</span>` : ""}
+      </div>
+    </div>`;
+}
+
+function tipPlugin(lines) {
+  let tip;
+  return { hooks: {
+    init: u => { tip = document.createElement("div"); tip.className = "tip"; tip.hidden = true; u.over.appendChild(tip); },
+    setCursor: u => {
+      const i = u.cursor.idx;
+      if (i == null) { tip.hidden = true; return; }
+      const said = lines.map((l, n) => u.data[n + 1][i] == null ? null : `${esc(l.name)} ${number(u.data[n + 1][i])}`).filter(Boolean);
+      if (!said.length) { tip.hidden = true; return; }
+      tip.innerHTML = `step ${u.data[0][i]}<br>` + said.join("<br>");
+      const x = u.valToPos(u.data[0][i], "x");
+      tip.style.left = (x > u.over.clientWidth / 2 ? x - tip.offsetWidth - 10 : x + 10) + "px";
+      tip.hidden = false;
+    },
+  } };
+}
+
+// Lines that share a chart share its x axis: every step any of them has, with gaps where one has none.
+function aligned(lines) {
+  const steps = [...new Set(lines.flatMap(l => l.points.map(p => p[0])))].sort((a, b) => a - b);
+  const at = new Map(steps.map((s, i) => [s, i]));
+  return [steps, ...lines.map(l => {
+    const ys = new Array(steps.length).fill(null);
+    for (const [x, y] of l.points) ys[at.get(x)] = y;
+    return ys;
+  })];
+}
+
+function charts() {
+  const all = run && run.charts || {};
+  const shown = CHARTS.filter(([k]) => (all[k] || []).some(l => l.points.length >= 2));
+  // Drawn again only when the lines changed: a hover does not jump every two seconds.
+  const stamp = JSON.stringify([run && run.id, smooth, shown.map(([k]) => all[k].map(l => [l.name, l.points.length, l.points[l.points.length - 1]]))]);
+  if (stamp === shownFor) return;
+  shownFor = stamp;
+  for (const k in plots) { plots[k].destroy(); delete plots[k]; }
+  $("#charts").innerHTML = shown.map(([k, title]) => {
+    const lines = all[k].filter(l => l.points.length >= 2);
+    return `<section class="card chart"><header><h2>${title}</h2><div class="keys">${lines.map((l, i) =>
+      `<span style="--c: var(${COLORS[i % COLORS.length]})"><i></i>${esc(l.name)}<b>${number(l.points[l.points.length - 1][1])}</b></span>`).join("")}</div></header>
+      <div class="plot" id="plot-${k}"></div></section>`;
+  }).join("");
+  for (const [k] of shown) {
+    const el = $("#plot-" + k);
+    let lines = all[k].filter(l => l.points.length >= 2);
+    if (smooth && k === "loss") lines = lines.map(l => ({ name: l.name, points: ema(l.points) }));
+    const axis = { stroke: css("--faint"), font: "10px system-ui", ticks: { show: false }, grid: { stroke: css("--line"), width: 1 } };
+    plots[k] = new uPlot({
+      width: el.clientWidth, height: el.clientHeight, padding: [8, 8, 0, 0],
+      cursor: { y: false, points: { size: 5 }, sync: { key: "run" } }, legend: { show: false },
+      scales: { x: { time: false } },
+      axes: [{ ...axis, size: 22 }, { ...axis, size: 52, values: (u, vs) => vs.map(number) }],
+      series: [{}, ...lines.map((l, i) => ({ label: l.name, stroke: css(COLORS[i % COLORS.length]), width: 1.5,
+        // A line with few points far apart (an eval every few hundred steps) is joined, and its points marked.
+        spanGaps: true, points: { show: l.points.length < 40, size: 4 } }))],
+      plugins: [tipPlugin(lines)],
+    }, aligned(lines), el);
+  }
+}
+
+function facts() {
+  if (!run) { $("#facts").innerHTML = ""; return; }
+  const rows = pairs => pairs.filter(([, v]) => v != null && v !== "").map(([k, v]) => `<dt>${esc(k)}</dt><dd>${esc(v)}</dd>`).join("");
+  const peft = run.peft || {}, cfg = run.config || {}, src = run.sources || {};
+  // Not the numbers that say nothing of how the training goes (an eval's runtime, samples per second).
+  const quiet = k => /runtime|per_second|total_flos/.test(k.toLowerCase());
+  const last = Object.keys(run.last || {}).filter(k => !quiet(k)).sort().map(k => [k, number(run.last[k])]);
+  const config = [
+    ["Base model", cfg.model || peft.base_model_name_or_path], ["Method", peft.peft_type], ["Rank", peft.r], ["Alpha", peft.lora_alpha],
+    ["Dropout", peft.lora_dropout], ["Target modules", (peft.target_modules || []).join ? (peft.target_modules || []).join(", ") : peft.target_modules],
+    ...Object.keys(cfg).filter(k => k !== "model").sort().map(k => [k, typeof cfg[k] === "object" ? JSON.stringify(cfg[k]) : cfg[k]]),
+  ];
+  const where = [
+    ["Step", src.step], ["Metrics", src.points], ["Rate", src.rate], ["Folder", run.out_dir || run.cwd],
+    ["Command", (run.command || []).join(" ")], ["pid", run.pid],
+    ["Checkpoints", (run.checkpoints || []).length ? "at steps " + run.checkpoints.map(c => c.step).slice(-12).join(", ") : null],
+    ["Best", run.best_metric != null ? number(run.best_metric) + (run.best_checkpoint ? " at " + run.best_checkpoint.split("/").pop() : "") : null],
+  ];
+  const card = (title, body) => body ? `<section class="card"><h2>${title}</h2><dl>${body}</dl></section>` : "";
+  $("#facts").innerHTML = card("Latest values", rows(last)) + card("Configuration", rows(config)) + card("Where this comes from", rows(where));
+}
+
+async function load() {
+  if (loading) return;
+  loading = true;
+  const id = encodeURIComponent(pinned || "selected");
+  try {
+    const r = await fetch(`/v1/runs/${id}`);
+    run = r.ok ? await r.json() : null;
+    $("#empty").hidden = !!run;
+    head(); charts(); facts();
+    const l = run ? await (await fetch(`/v1/runs/${id}/log`)).json() : null;
+    const out = $("#out");
+    $("#log").hidden = !(l && l.text);
+    if (l && l.text && out.textContent !== l.text) {
+      // The newest lines stay in view unless you scrolled up to read.
+      logAtEnd = out.scrollTop + out.clientHeight >= out.scrollHeight - 4;
+      out.textContent = l.text;
+      if (logAtEnd) out.scrollTop = out.scrollHeight;
+    }
+  } catch (_) { /* the foot says the page is not connected */ }
+  loading = false;
+}
+
+follow(load);
+let sized;
+new ResizeObserver(() => { clearTimeout(sized); sized = setTimeout(() => { shownFor = ""; charts(); }, 80); }).observe($("#charts"));
+matchMedia("(prefers-color-scheme: dark)").addEventListener("change", () => { shownFor = ""; charts(); });
+</script>
+</body>
+</html>

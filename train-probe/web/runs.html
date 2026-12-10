@@ -1,0 +1,90 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Training runs</title>
+<link rel="stylesheet" href="/base.css">
+<style>
+  .top { flex: none; display: flex; align-items: baseline; gap: 10px; padding: 12px 14px 0; }
+  .top h1 { margin: 0; font-size: 15px; font-weight: 600; letter-spacing: -.01em; }
+  .top span { color: var(--muted); }
+  main { flex: 1; min-height: 0; padding: 12px 14px; }
+  .runs { overflow: hidden; }
+  .run { display: grid; grid-template-columns: 74px minmax(120px, 1.4fr) minmax(110px, 1fr) 84px 84px 76px;
+         gap: 12px; align-items: center; padding: 8px 12px; cursor: pointer; position: relative;
+         width: 100%; text-align: left; background: none; border: 0; }
+  .run + .run { border-top: 1px solid var(--line); }
+  .run:hover { background: var(--lift); }
+  .run.sel { background: var(--lift); }
+  .run.sel::before { content: ""; position: absolute; left: 0; top: 6px; bottom: 6px; width: 3px; border-radius: 0 3px 3px 0; background: var(--cool); }
+  .run .name { min-width: 0; }
+  .run .name b { display: block; font-weight: 600; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .run .name span { display: block; color: var(--muted); font-size: 11px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .run .n { text-align: right; white-space: nowrap; }
+  .run .n small { display: block; color: var(--faint); font-size: 10.5px; }
+  .prog .bar { height: 4px; border-radius: 2px; background: var(--line); overflow: hidden; margin-bottom: 3px; }
+  .prog .bar i { display: block; height: 100%; background: var(--cool); border-radius: 2px; }
+  .prog.done .bar i { background: var(--muted); }
+  .prog span { color: var(--muted); font-size: 11px; white-space: nowrap; }
+  .heads { display: grid; grid-template-columns: 74px minmax(120px, 1.4fr) minmax(110px, 1fr) 84px 84px 76px; gap: 12px;
+           padding: 0 12px 5px; font-size: 10.5px; color: var(--faint); }
+  .heads .n { text-align: right; }
+  .empty { padding: 22px 14px; color: var(--muted); max-width: 60ch; line-height: 1.5; }
+  .empty code { font-family: ui-monospace, "SF Mono", Menlo, monospace; font-size: 11px; color: var(--text); }
+  @media (max-width: 620px) {
+    .run, .heads { grid-template-columns: 70px minmax(0, 1fr) 80px; }
+    .run > :nth-child(n+4), .heads > :nth-child(n+4) { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="top"><h1>Training runs</h1><span id="count"></span></div>
+<main class="scroll">
+  <div class="heads" id="heads" hidden><span>State</span><span>Run</span><span>Progress</span><span class="n">Loss</span><span class="n">Time left</span><span class="n">Running for</span></div>
+  <div class="card runs" id="runs"></div>
+</main>
+<div class="foot"><i class="live off" id="live"></i><span class="grow" id="note">Connecting…</span></div>
+<script src="/probe.js"></script>
+<script>
+"use strict";
+let selected = null;
+
+function draw(d) {
+  const runs = d.runs || [], now = d.gpu.at || Date.now() / 1000;
+  selected = d.selected;
+  const going = runs.filter(r => r.state === "running").length;
+  $("#count").textContent = runs.length ? `${going} running, ${runs.length} known` : "";
+  $("#heads").hidden = !runs.length;
+  if (!runs.length) {
+    $("#runs").innerHTML = `<div class="empty">No training runs yet. A Python process on a GPU shows up here by itself, with what its checkpoints and output say. A run started as <code>train-wrap python train.py</code> reports every step.</div>`;
+    return;
+  }
+  $("#runs").innerHTML = runs.map(r => {
+    const s = share(r), loss = mainLoss(r.last);
+    const where = r.step == null ? "no progress reported" : r.total ? `step ${r.step} of ${r.total}` : `step ${r.step}`;
+    const sub = [r.framework, r.config && r.config.model, r.gpu != null ? "GPU " + r.gpu : null].filter(Boolean).join("   ");
+    return `<button class="run${r.id === selected ? " sel" : ""}" data-id="${esc(r.id)}" aria-pressed="${r.id === selected}">
+      <span>${statePill(r.state)}</span>
+      <span class="name"><b>${esc(r.name || r.id)}</b><span>${esc(sub)}</span></span>
+      <span class="prog${r.state === "running" ? "" : " done"}">${s == null ? "" : `<div class="bar"><i style="width:${(s * 100).toFixed(1)}%"></i></div>`}<span>${where}${s == null ? "" : "   " + Math.round(s * 100) + "%"}</span></span>
+      <span class="n">${loss == null ? "–" : number(loss)}</span>
+      <span class="n">${r.eta == null ? "–" : age(r.eta)}</span>
+      <span class="n">${r.started ? age((r.ended || now) - r.started) : "–"}<small>${r.ended ? "ended" : ""}</small></span>
+    </button>`;
+  }).join("");
+}
+
+// Choosing a run: the one-run view and page follow.
+$("#runs").onclick = async e => {
+  const row = e.target.closest(".run");
+  if (!row) return;
+  for (const el of document.querySelectorAll(".run")) el.classList.toggle("sel", el === row);
+  try {
+    await fetch("/v1/select", { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ id: row.dataset.id }) });
+  } catch (_) { /* the foot says the page is not connected */ }
+};
+follow(draw);
+</script>
+</body>
+</html>

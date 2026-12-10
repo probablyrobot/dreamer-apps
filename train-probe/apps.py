@@ -36,6 +36,13 @@ def get(path, timeout=3):
         return json.loads(r.read())
 
 
+def post(path, body, timeout=3):
+    req = urllib.request.Request("http://127.0.0.1:%d%s" % (port(), path), data=json.dumps(body).encode(),
+                                 headers={"Content-Type": "application/json"})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read())
+
+
 def ensure_probe():
     """Start train-probe when nothing answers on its port. It outlives the
     app, so its history has no gaps while panes come and go. Returns why
@@ -211,6 +218,7 @@ class Host:
         send({"type": "hello", "protocol": 1, "name": name})
         self.wake = threading.Event()
         self.keys = []
+        self.clicks = []
         self.quit = False
         self.resync = False
         self.calls = {}
@@ -238,6 +246,8 @@ class Host:
                 if ev.get("key") == "q":
                     break
                 self.keys.append(ev.get("key"))
+            if kind == "event" and ev.get("kind") == "select" and isinstance(ev.get("index"), int):
+                self.clicks.append(ev["index"])
             self.wake.set()
         self.quit = True
         self.wake.set()
@@ -365,7 +375,256 @@ def run_probe():
         del host.keys[:]
 
 
-APPS = {"gpu": run_gpu, "probe": run_probe}
+# --- the runs -------------------------------------------------------------
+
+def number(v):
+    """A metric as a person reads it: four significant figures."""
+    if v is None:
+        return "–"
+    if v == 0 or 0.001 <= abs(v) < 100000:
+        return ("%.4g" % v)
+    return "%.2e" % v
+
+
+def left(seconds):
+    return "–" if seconds is None else age(seconds) + " left"
+
+
+def progress_words(run):
+    """Step of total, the share, the rate, and the time left, as far as known."""
+    step, total = run.get("step"), run.get("total")
+    parts = []
+    if step is not None and total:
+        parts.append("step %d of %d" % (step, total))
+        parts.append("%d%%" % round(100 * min(1.0, step / total)))
+    elif step is not None:
+        parts.append("step %d" % step)
+    if run.get("rate"):
+        rate = run["rate"]
+        parts.append("%.2f steps/s" % rate if rate >= 1 else "%.1f s/step" % (1 / rate))
+    if run.get("eta") is not None:
+        parts.append(left(run["eta"]))
+    return "   ".join(parts) if parts else "no progress reported yet"
+
+
+def main_loss(last):
+    """The loss to show in a list: the training one when there is one."""
+    for name in ("loss", "train_loss", "train/loss", "train_loss_step"):
+        if name in last:
+            return last[name]
+    for name in sorted(last):
+        if "loss" in name.lower():
+            return last[name]
+    return None
+
+
+def run_line(run, now):
+    share = "    "
+    if run.get("step") is not None and run.get("total"):
+        share = "%3d%%" % round(100 * min(1.0, run["step"] / run["total"]))
+    when = run.get("ended") or now
+    lasted = age(when - run["started"]) if run.get("started") else "–"
+    loss = main_loss(run.get("last") or {})
+    return "%-8s %s  %-12s %-11s %7s  %s" % (
+        run.get("state") or "", share,
+        "loss " + number(loss) if loss is not None else "",
+        left(run.get("eta")) if run.get("eta") is not None else "",
+        lasted, run.get("name") or run["id"])
+
+
+def runs_tree(listed, cursor, note, page):
+    status = "%s   Enter show the run   p page   q quit" % note
+    if page:
+        return {"title": "Training runs", "status": status,
+                "root": {"key": "page", "type": "web", "src": "http://127.0.0.1:%d/runs.html" % port()}}
+    runs = listed.get("runs") or []
+    now = listed.get("at") or time.time()
+    if not runs:
+        words = ("No training runs yet. A Python process on a GPU shows up here by itself; "
+                 "a run started with train-wrap reports every step.")
+        return {"title": "Training runs", "status": status, "root": {"key": "none", "type": "text", "text": words}}
+    items = [{"key": r["id"], "type": "item",
+              "cells": [("> " if r["id"] == listed.get("selected") else "  ") + run_line(r, now)]} for r in runs]
+    root = {"key": "runs", "type": "list", "title": "State, done, loss, time left, running for, name",
+            "selected": cursor if any(r["id"] == cursor for r in runs) else runs[0]["id"], "children": items}
+    return {"title": "Training runs", "status": status, "focus": "runs", "root": root}
+
+
+def run_tree(run, log, note, page):
+    status = "%s   p page   q quit" % note
+    if page:
+        return {"title": "Training run", "status": status,
+                "root": {"key": "page", "type": "web", "src": "http://127.0.0.1:%d/run.html" % port()}}
+    if not run:
+        return {"title": "Training run", "status": status,
+                "root": {"key": "none", "type": "text", "text": "No training run to show yet."}}
+    children = []
+    head = [run.get("state") or ""]
+    if run.get("framework"):
+        head.append(run["framework"])
+    model = (run.get("config") or {}).get("model") or (run.get("peft") or {}).get("base_model_name_or_path")
+    if model:
+        head.append(str(model))
+    peft = run.get("peft") or {}
+    if peft.get("peft_type"):
+        head.append("%s%s" % (peft["peft_type"], " r=%s" % peft["r"] if peft.get("r") is not None else ""))
+    if run.get("gpu") is not None:
+        head.append("GPU %s%s" % (run["gpu"], ", %s GB" % gb(run["gpu_mem"]) if run.get("gpu_mem") is not None else ""))
+    children.append(text("head", "   ".join(head)))
+    if run.get("error"):
+        children.append(text("error", "ended with: %s" % run["error"]))
+    words = progress_words(run)
+    if run.get("step") is not None and run.get("total"):
+        children.append({"key": "progress", "type": "progress", "ratio": min(1.0, run["step"] / run["total"]), "label": words})
+    else:
+        children.append(text("progress", words))
+    last = run.get("last") or {}
+    shown = [(k, last[k]) for k in sorted(last) if probe.kind_of(k)][:6]
+    if shown:
+        children.append(text("last", "   ".join("%s %s" % (k, number(v)) for k, v in shown)))
+    charts = run.get("charts") or {}
+    for kind, title, label in (("loss", "Loss", "loss"), ("lr", "Learning rate", "lr"), ("other", "Other metrics", "")):
+        lines = [l for l in charts.get(kind) or [] if len(l["points"]) >= 2]
+        if lines:
+            chart = {"key": "chart-" + kind, "type": "chart", "title": title, "series": lines[:4],
+                     "x": "step", "xLabel": "step", "yLabel": label or "value", "legend": True}
+            children.append(chart)
+    sources = run.get("sources") or {}
+    if sources:
+        said = sorted(set("%s from %s" % (k, v) for k, v in sources.items() if k in ("step", "points", "rate")))
+        children.append(text("sources", "read: " + ", ".join(said).replace("points from", "metrics from")))
+    saved = run.get("checkpoints") or []
+    if saved:
+        children.append(text("checkpoints", "checkpoints at steps " + ", ".join(str(c["step"]) for c in saved[-8:])))
+    lines = [l for l in (log or "").splitlines() if l.strip()][-10:]
+    if lines:
+        children.append({"key": "log", "type": "log", "title": "Output",
+                         "children": [{"key": "l%d" % i, "type": "item", "cells": [l[:300]]} for i, l in enumerate(lines)]})
+    return {"title": run.get("name") or "Training run", "status": status,
+            "root": {"key": "run", "type": "column", "children": children}}
+
+
+SAMPLE_RUNS = {"at": 1796400000.0, "selected": "w-sample", "runs": [
+    {"id": "w-sample", "name": "lora-r16", "state": "running", "started": 1796392800.0, "ended": None,
+     "step": 250, "total": 1000, "rate": 2.08, "eta": 360.6, "last": {"loss": 1.1034, "learning_rate": 0.00015}},
+    {"id": "p-900-1", "name": "train.py", "state": "ended", "started": 1796300000.0, "ended": 1796320000.0,
+     "step": 4000, "total": 4000, "rate": None, "eta": None, "last": {"loss": 0.7412}},
+    {"id": "w-old", "name": "full-finetune", "state": "failed", "started": 1796200000.0, "ended": 1796203600.0,
+     "step": 120, "total": None, "rate": None, "eta": None, "last": {}},
+]}
+SAMPLE_RUN = dict(SAMPLE_RUNS["runs"][0], framework="transformers", gpu=0, gpu_mem=19800.0,
+                  config={"model": "meta-llama/Llama-3.2-3B"}, peft={"peft_type": "LORA", "r": 16},
+                  sources={"step": "wrapper", "points": "wrapper", "rate": "wrapper"},
+                  checkpoints=[{"step": 100}, {"step": 200}],
+                  charts={"loss": [{"name": "eval_loss", "points": [[100, 1.62], [200, 1.31]]},
+                                   {"name": "loss", "points": [[i * 10, 2.4 * (0.985 ** i) + 0.6] for i in range(1, 26)]}],
+                          "lr": [{"name": "learning_rate", "points": [[i * 10, 2e-4 * (1 - i / 100)] for i in range(1, 26)]}]})
+SAMPLE_LOG = "{'loss': 1.1034, 'grad_norm': 0.41, 'learning_rate': 0.00015, 'epoch': 0.75}\n 25%|##5       | 250/1000 [02:00<06:00,  2.08it/s]"
+
+
+def toggled_page(host, settings, page, live=True):
+    """`p` pressed among the keys: the other of the view and the page."""
+    for key in host.keys:
+        if key == "p":
+            page = not page
+            if live:
+                settings["page"] = page
+                write_settings(settings)
+    return page
+
+
+def step_cursor(runs, cursor, by):
+    ids = [r["id"] for r in runs]
+    if not ids:
+        return None
+    at = ids.index(cursor) if cursor in ids else 0
+    return ids[max(0, min(len(ids) - 1, at + by))]
+
+
+def run_runs():
+    host = Host("train-runs")
+    settings = read_settings()
+    page = bool(settings.get("page"))
+    sample = host.sample()
+    listed, note = (SAMPLE_RUNS, "sample data") if sample else ({}, "starting train-probe…")
+    cursor = listed.get("selected")
+    send({"type": "view", "tree": runs_tree(listed, cursor, note, page)})
+    problem = None if sample else ensure_probe()
+    while not host.quit:
+        if not sample:
+            try:
+                listed = get("/v1/runs")
+                note, problem = "updated %s" % time.strftime("%H:%M:%S"), None
+            except (OSError, ValueError) as e:
+                problem = problem or ensure_probe() or "train-probe: %s" % e
+                note = "stale: %s" % problem
+            if cursor is None:
+                cursor = listed.get("selected")
+            send({"type": "view", "tree": runs_tree(listed, cursor, note, page)})
+        host.wake.wait(None if sample else 2)
+        host.wake.clear()
+        asked = host.resync or bool(host.keys) or bool(host.clicks)
+        runs = listed.get("runs") or []
+        page = toggled_page(host, settings, page, live=not sample)
+        chosen = None
+        for key in host.keys:
+            if key in ("Down", "j"):
+                cursor = step_cursor(runs, cursor, 1)
+            elif key in ("Up", "k"):
+                cursor = step_cursor(runs, cursor, -1)
+            elif key == "Enter":
+                chosen = cursor
+        for index in host.clicks:
+            if 0 <= index < len(runs):
+                cursor = chosen = runs[index]["id"]
+        del host.keys[:], host.clicks[:]
+        if chosen:
+            if sample:
+                listed = dict(listed, selected=chosen)
+            else:
+                try:
+                    post("/v1/select", {"id": chosen})
+                except (OSError, ValueError):
+                    pass
+        if sample and asked and not host.quit:
+            host.resync = False
+            send({"type": "view", "tree": runs_tree(listed, cursor, note, page)})
+
+
+def run_run():
+    host = Host("train-run")
+    settings = read_settings()
+    page = bool(settings.get("page"))
+    sample = host.sample()
+    run, log, note = (SAMPLE_RUN, SAMPLE_LOG, "sample data") if sample else (None, None, "starting train-probe…")
+    send({"type": "view", "tree": run_tree(run, log, note, page)})
+    problem = None if sample else ensure_probe()
+    while not host.quit:
+        if not sample:
+            try:
+                try:
+                    run = get("/v1/runs/selected")
+                    log = (get("/v1/runs/selected/log") or {}).get("text")
+                except urllib.error.HTTPError as e:
+                    if e.code != 404:
+                        raise
+                    run, log = None, None
+                note, problem = "updated %s" % time.strftime("%H:%M:%S"), None
+            except (OSError, ValueError) as e:
+                problem = problem or ensure_probe() or "train-probe: %s" % e
+                note = "stale: %s" % problem
+            send({"type": "view", "tree": run_tree(run, log, note, page)})
+        host.wake.wait(None if sample else 2)
+        host.wake.clear()
+        asked = host.resync or bool(host.keys)
+        page = toggled_page(host, settings, page, live=not sample)
+        del host.keys[:], host.clicks[:]
+        if sample and asked and not host.quit:
+            host.resync = False
+            send({"type": "view", "tree": run_tree(run, log, note, page)})
+
+
+APPS = {"gpu": run_gpu, "probe": run_probe, "runs": run_runs, "run": run_run}
 
 
 def main(argv):

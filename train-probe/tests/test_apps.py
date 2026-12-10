@@ -59,5 +59,50 @@ class GpuTree(unittest.TestCase):
         self.assertEqual(len(apps.short_command("/a/python3 " + "x" * 200)), 60)
 
 
+class RunTrees(unittest.TestCase):
+    def test_the_list_marks_the_chosen_run_and_holds_the_cursor(self):
+        tree = apps.runs_tree(apps.SAMPLE_RUNS, "p-900-1", "updated", False)
+        root = tree["root"]
+        self.assertEqual((root["type"], root["selected"], tree["focus"]), ("list", "p-900-1", "runs"))
+        lines = [c["cells"][0] for c in root["children"]]
+        self.assertTrue(lines[0].startswith("> running   25%  loss 1.103"), lines[0])
+        self.assertIn("6m left", lines[0])
+        self.assertTrue(lines[1].startswith("  ended    100%"), lines[1])
+        # A cursor on a run that is gone falls back to the first.
+        self.assertEqual(apps.runs_tree(apps.SAMPLE_RUNS, "gone", "", False)["root"]["selected"], "w-sample")
+        self.assertEqual(apps.runs_tree({"runs": []}, None, "", False)["root"]["type"], "text")
+        self.assertEqual(apps.step_cursor(apps.SAMPLE_RUNS["runs"], "w-sample", 1), "p-900-1")
+        self.assertEqual(apps.step_cursor(apps.SAMPLE_RUNS["runs"], "w-old", 1), "w-old")
+        self.assertIsNone(apps.step_cursor([], None, 1))
+
+    def test_one_run_shows_progress_charts_and_where_numbers_came_from(self):
+        root = apps.run_tree(apps.SAMPLE_RUN, apps.SAMPLE_LOG, "updated", False)["root"]
+        self.assertEqual(find(root, "head")["text"], "running   transformers   meta-llama/Llama-3.2-3B   LORA r=16   GPU 0, 19.3 GB")
+        progress = find(root, "progress")
+        self.assertEqual((progress["type"], progress["ratio"]), ("progress", 0.25))
+        self.assertEqual(progress["label"], "step 250 of 1000   25%   2.08 steps/s   6m left")
+        self.assertEqual([s["name"] for s in find(root, "chart-loss")["series"]], ["eval_loss", "loss"])
+        self.assertIsNotNone(find(root, "chart-lr"))
+        self.assertIsNone(find(root, "chart-other"))
+        self.assertEqual(find(root, "sources")["text"], "read: metrics from wrapper, rate from wrapper, step from wrapper")
+        self.assertEqual(len(find(root, "log")["children"]), 2)
+
+    def test_a_run_that_reports_little_says_so(self):
+        run = {"id": "p-1-1", "name": "train.py", "state": "ended", "step": None, "total": None, "last": {}, "error": "killed"}
+        root = apps.run_tree(run, None, "updated", False)["root"]
+        self.assertEqual(find(root, "progress"), {"key": "progress", "type": "text", "text": "no progress reported yet"})
+        self.assertEqual(find(root, "error")["text"], "ended with: killed")
+        self.assertIsNone(find(root, "log"))
+        self.assertEqual(apps.run_tree(None, None, "", False)["root"]["type"], "text")
+        self.assertEqual(apps.progress_words({"step": 40, "rate": 0.25}), "step 40   4.0 s/step")
+
+    def test_numbers(self):
+        self.assertEqual([apps.number(v) for v in (None, 0, 1.10341, 0.00015, 123456.0, 2e-5)],
+                         ["–", "0", "1.103", "1.50e-04", "1.23e+05", "2.00e-05"])
+        self.assertEqual(apps.main_loss({"eval_loss": 2.0, "loss": 1.0}), 1.0)
+        self.assertEqual(apps.main_loss({"val_loss": 2.0}), 2.0)
+        self.assertIsNone(apps.main_loss({"accuracy": 1}))
+
+
 if __name__ == "__main__":
     unittest.main()

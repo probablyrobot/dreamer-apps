@@ -1,0 +1,17 @@
+# The training runs on the machine it runs on, running ones first: state,
+# how far, the loss, the time left. Enter on one shows it in the train-run
+# app. It reads from train-probe, which must be installed too. `p` swaps
+# the view for the web page.
+schema_version = 2
+id = "probablyrobot.train-runs"
+version = "0.1.0"
+title = "Training runs"
+# daemon.version tells a preview (answered from fixtures) from a real pane.
+capabilities = ["process", "daemon.version"]
+
+[process]
+command = ["python3", "runs.py"]
+
+# The app's page, which train-probe serves on the loopback address.
+[web]
+url = "http://127.0.0.1:47620"

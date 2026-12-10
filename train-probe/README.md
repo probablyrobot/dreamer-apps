@@ -58,10 +58,25 @@ GPU samples are kept for seven days, in `history.db` under
 | --- | --- |
 | `/v1/gpu` | The GPUs and the processes on them now, or `error` with why there are none |
 | `/v1/gpu/history?gpu=0&seconds=900` | One GPU's samples, thinned to 600 rows with peaks kept |
-| `/v1/runs` | Every run, running ones first |
-| `/v1/runs/ID` | One run: progress, metric points, checkpoints, config |
+| `/v1/runs` | Every run, running ones first, and `selected` |
+| `/v1/runs/ID` | One run: progress, its lines by chart (`loss`, `lr`, `other`), checkpoints, config. `selected` for `ID` is the run chosen |
 | `/v1/runs/ID/log` | The end of the run's output |
+| `POST /v1/select` `{"id": ID}` | Choose the run the one-run view shows. The only thing that can be changed, and only by this server's own pages |
 | `/v1/events` | A server-sent event stream: a `sample` event after every sample |
+
+The run chosen is kept in `selected` beside the history. With none
+chosen, or when the chosen one is no longer known, it is the newest
+running run, else the newest.
+
+A metric goes on the loss chart when its name holds `loss` or
+`perplexity`, on the learning-rate chart when it is `lr` or
+`learning_rate`, and on the third chart otherwise. Runtimes, samples per
+second, `epoch` and `total_flos` are not drawn.
+
+## Pages
+
+`/gpu.html`, `/runs.html`, and `/run.html` (the chosen run; `?id=ID`
+for one that stays).
 
 ## Tests
 
