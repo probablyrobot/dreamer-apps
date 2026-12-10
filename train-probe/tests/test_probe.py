@@ -7,6 +7,7 @@ import json
 import os
 import stat
 import struct
+import subprocess
 import sys
 import tempfile
 import threading
@@ -383,13 +384,34 @@ class Serving(unittest.TestCase):
             self.assertEqual(e.exception.code, want, headers)
             e.exception.close()
         self.assertEqual(self.get("/runs.html")[0], 200)
-        about = json.loads(self.get("/v1/about")[1])
-        self.assertEqual((about["pid"], about["stamp"]), (os.getpid(), probe.stamp()))
+        # Which copy runs is said in the state folder, for its user only; not on the port.
+        with self.assertRaises(urllib.error.HTTPError) as e:
+            self.get("/v1/about")
+        e.exception.close()
+        path = probe.running_path(self.probe.state)
+        with open(path) as f:
+            said = json.load(f)
+        self.assertEqual((said["pid"], said["stamp"], said["port"]), (os.getpid(), probe.stamp(), self.port))
+        self.assertEqual(os.stat(path).st_mode & 0o777, 0o600)
+
         with urllib.request.urlopen("http://127.0.0.1:%d/v1/events" % self.port, timeout=5) as r:
             self.assertEqual(r.headers["Content-Type"], "text/event-stream")
             self.assertEqual(r.readline(), b"event: sample\n")
             data = json.loads(r.readline()[len(b"data: "):])
             self.assertEqual(len(data["gpu"]["gpus"]), 2)
+
+    def test_only_a_train_probe_of_this_user_is_taken_for_one(self):
+        # This test's own process, the first process, and nonsense are not.
+        for pid in (os.getpid(), 1, 0, -5, None, "12", 2 ** 22 + 12345):
+            self.assertFalse(probe.is_this_program(pid), pid)
+        other = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(30)"])
+        self.addCleanup(other.wait)
+        self.addCleanup(other.kill)
+        self.assertFalse(probe.is_this_program(other.pid))
+        # A state folder naming a process that is not a train-probe names nothing.
+        with open(probe.running_path(self.probe.state), "w") as f:
+            json.dump({"pid": other.pid, "stamp": "old", "port": self.port}, f)
+        self.assertIsNone(probe.running(self.probe.state))
 
 
 if __name__ == "__main__":
