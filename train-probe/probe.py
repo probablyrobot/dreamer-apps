@@ -575,6 +575,11 @@ def wrapped_run(folder):
             run["peft"] = line["peft"]
         if line.get("framework"):
             run["framework"] = line["framework"]
+        # The process that trains, which may be a child of the one started.
+        if isinstance(line.get("pid"), int):
+            run["pid"] = line["pid"]
+        if line.get("out_dir"):
+            run["out_dir"] = line["out_dir"]
         if not isinstance(line.get("step"), int):
             continue
         metrics = {k: v for k, v in (line.get("metrics") or {}).items() if isinstance(v, (int, float))}
@@ -601,6 +606,20 @@ def wrapped_run(folder):
     log = os.path.join(folder, "output.log")
     if os.path.isfile(log):
         run["log"] = log
+    # What only the run's folder knows: its checkpoints, and a PEFT shape
+    # the hook could not read.
+    if run["out_dir"] and os.path.isdir(run["out_dir"]):
+        saved = checkpoints(run["out_dir"])
+        for c in saved:
+            try:
+                run["checkpoints"].append({"step": checkpoint_step(c), "path": c, "time": os.path.getmtime(c)})
+            except OSError:
+                pass
+        if not run["peft"]:
+            for c in reversed(saved):
+                run["peft"] = from_adapter_config(json_file(os.path.join(c, "adapter_config.json")))
+                if run["peft"]:
+                    break
     return run
 
 

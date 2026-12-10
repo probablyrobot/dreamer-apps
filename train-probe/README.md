@@ -52,6 +52,55 @@ A run whose process is gone is kept as `ended` with its last numbers.
 GPU samples are kept for seven days, in `history.db` under
 `~/.local/state/train-probe/`.
 
+## train-wrap: every step of a new run
+
+A run found by itself is only as fresh as its checkpoints and logging.
+Started through `train-wrap`, a run reports every logged step, its
+configuration, and how it ended, with no change to the training script:
+
+```sh
+train-wrap python train.py --output_dir out/lora-r16
+train-wrap --name lora-r16 accelerate launch train.py
+```
+
+`train-wrap` is the file of that name in this folder. Put it on your
+`PATH` once, as a link, so it keeps finding its hooks beside it:
+
+```sh
+ln -s "$(dream config-dir)/apps/probablyrobot.train-probe/train-wrap" ~/.local/bin/train-wrap
+```
+
+- **The command runs as it would without it:** the same terminal, input
+  and exit status. On a terminal, a copy of what it prints is kept for
+  the run's page.
+- **transformers and Lightning** trainers get a callback when their
+  module is imported (a `sitecustomize.py` on `PYTHONPATH`, which then
+  runs the environment's own, if it has one). PEFT, TRL's `SFTTrainer`
+  and anything else built on `transformers.Trainer` are covered by that.
+  The callback writes what the trainer logs, at the trainer's own
+  logging interval, from the main process only.
+- **A hand-written loop** calls one function. Outside `train-wrap` it
+  does nothing, so the call can stay in the script:
+
+  ```python
+  from train_wrap import log, start
+  start(total=1000, model="my-model", lr=3e-4)   # optional
+  log(step, loss=loss.item(), lr=lr)
+  ```
+
+- **It cannot stop a training.** Every hook is guarded: a failure is
+  written to `hook-errors.log` in the run's folder and the run goes on.
+  If the run's folder cannot be made, the command runs unrecorded.
+- **What it writes**, in `~/.local/state/train-runs/RUN/`: `meta.json`
+  (name, command, directory, start), `metrics.jsonl` (the configuration,
+  then a line per logged step), `output.log` (on a terminal), and
+  `end.json` (the exit status, and why it failed). A value that is not a
+  finite number is left out.
+
+The hooks have been tested against stand-ins with the parts of the
+libraries' interfaces they use, not yet against the libraries
+themselves.
+
 ## Read it
 
 | Path | Answers |
