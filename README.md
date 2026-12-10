@@ -8,7 +8,6 @@ Each folder with an `app.toml` is one app.
 | `sidebar/` | `probablyrobot.sidebar` | A narrow pinned pane: stock tickers, weather, and model spend |
 | `fx/` | `probablyrobot.fx` | Live exchange rates: a board of pairs, a chart, and the majors against each other |
 | `fx-news/` | `probablyrobot.fx-news` | News and the economic calendar for the pair selected in `fx`; needs `fx` installed |
-| `deyta-training/` | `probablyrobot.deyta-training` | A window that follows Deyta training runs: progress, curves, evaluation, GPU and cost |
 
 ## Install
 
