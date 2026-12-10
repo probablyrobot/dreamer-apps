@@ -10,8 +10,9 @@ python3 probe.py            # http://127.0.0.1:47620
 
 You rarely start it yourself: an app that needs it starts it when nothing
 answers on its port, and it keeps running after the app's pane closes, so
-its history has no gaps. Its output goes to `probe.log` beside the
-history. `TRAIN_PROBE_PORT` moves it and the apps to another port.
+its history has no gaps. After an update of this app, the next app to
+start replaces the running collector with the new one; the history is on
+disk and is kept. Its output goes to `probe.log` beside the history. `TRAIN_PROBE_PORT` moves it and the apps to another port.
 
 `apps.py` holds the apps' views (`python3 probe.py app gpu`), and `web/`
 their pages. Every page comes from this one port. That is what lets a

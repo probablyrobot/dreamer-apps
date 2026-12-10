@@ -4,7 +4,7 @@
 # installed too. `p` swaps the view for the web page.
 schema_version = 2
 id = "probablyrobot.train-run"
-version = "0.1.0"
+version = "0.1.1"
 title = "Training run"
 # daemon.version tells a preview (answered from fixtures) from a real pane.
 capabilities = ["process", "daemon.version"]

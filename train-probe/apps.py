@@ -48,9 +48,21 @@ def ensure_probe():
     app, so its history has no gaps while panes come and go. Returns why
     it could not be started, or None."""
     try:
-        get("/v1/gpu", timeout=1)
-        return None
-    except (OSError, ValueError):
+        about = get("/v1/about", timeout=1)
+        if about.get("stamp") == probe.stamp():
+            return None
+        # An update of this app left an older train-probe running: this
+        # one takes its place. Its history is on disk and is kept.
+        os.kill(int(about["pid"]), 15)
+        for _ in range(30):
+            time.sleep(0.1)
+            try:
+                get("/v1/about", timeout=1)
+            except (OSError, ValueError):
+                break
+    except urllib.error.HTTPError:
+        return None         # a train-probe from before it said which it was
+    except (OSError, ValueError, KeyError, TypeError):
         pass
     state = probe.default_state()
     os.makedirs(state, mode=0o700, exist_ok=True)
@@ -482,8 +494,8 @@ def runs_tree(listed, cursor, note, page):
     return {"title": "Training runs", "status": status, "focus": "runs", "root": root}
 
 
-def run_tree(run, log, note, page):
-    status = "%s   p page   q quit" % note
+def run_tree(run, log, note, page, tab=0):
+    status = "%s   Left/Right chart   p page   q quit" % note
     if page:
         return {"title": "Training run", "status": status,
                 "root": {"key": "page", "type": "web", "src": "http://127.0.0.1:%d/run.html" % port()}}
@@ -518,25 +530,33 @@ def run_tree(run, log, note, page):
     if shown:
         children.append(text("last", "   ".join("%s %s" % (k, number(v)) for k, v in shown)))
     charts = run.get("charts") or {}
-    # A run that earns rewards is read by them first.
+    # One chart at a time, so each has the room to be read in a small
+    # pane; Left and Right turn to the next. A run that earns rewards is
+    # read by them first.
+    pages = []
     for which, title, label in (("reward", "Reward", "reward"), ("loss", "Loss", "loss"), ("lr", "Learning rate", "lr"),
                                 ("other", "Other metrics", "")):
         lines = [l for l in charts.get(which) or [] if len(l["points"]) >= 2]
         if lines:
-            chart = {"key": "chart-" + which, "type": "chart", "title": title, "series": lines[:4],
-                     "x": "step", "xLabel": "step", "yLabel": label or "value", "legend": True}
-            children.append(chart)
+            pages.append({"key": "chart-" + which, "type": "chart", "title": title, "series": lines[:4],
+                          "x": "step", "xLabel": "step", "yLabel": label or "value", "legend": True})
+    if pages:
+        children.append({"key": "charts", "type": "tabs", "active": tab % len(pages), "children": pages})
+    # Where the numbers came from and what was saved, in one line: the
+    # chart has the room. The output is on the page.
+    foot = []
     sources = run.get("sources") or {}
-    if sources:
-        said = sorted(set("%s from %s" % (k, v) for k, v in sources.items() if k in ("step", "points", "rate")))
-        children.append(text("sources", "read: " + ", ".join(said).replace("points from", "metrics from")))
+    said = sorted(set(v for k, v in sources.items() if k in ("step", "points", "rate")))
+    if said:
+        foot.append("read from " + ", ".join(said))
     saved = run.get("checkpoints") or []
     if saved:
-        children.append(text("checkpoints", "checkpoints at steps " + ", ".join(str(c["step"]) for c in saved[-8:])))
-    lines = [l for l in (log or "").splitlines() if l.strip()][-10:]
-    if lines:
-        children.append({"key": "log", "type": "log", "title": "Output",
-                         "children": [{"key": "l%d" % i, "type": "item", "cells": [l[:300]]} for i, l in enumerate(lines)]})
+        foot.append("checkpoints at " + ", ".join(str(c["step"]) for c in saved[-6:]))
+    last_line = [l for l in (log or "").splitlines() if l.strip()][-1:]
+    if foot:
+        children.append(text("foot", "   ".join(foot)))
+    if last_line:
+        children.append(text("output", last_line[0].strip()[:300]))
     return {"title": run.get("name") or "Training run", "status": status,
             "root": {"key": "run", "type": "column", "children": children}}
 
@@ -637,7 +657,8 @@ def run_run():
     page = bool(settings.get("page"))
     sample = host.sample()
     run, log, note = (SAMPLE_RUN, SAMPLE_LOG, "sample data") if sample else (None, None, "starting train-probe…")
-    send({"type": "view", "tree": run_tree(run, log, note, page)})
+    tab = 0
+    send({"type": "view", "tree": run_tree(run, log, note, page, tab)})
     problem = None if sample else ensure_probe()
     while not host.quit:
         if not sample:
@@ -653,15 +674,22 @@ def run_run():
             except (OSError, ValueError) as e:
                 problem = problem or ensure_probe() or "train-probe: %s" % e
                 note = "stale: %s" % problem
-            send({"type": "view", "tree": run_tree(run, log, note, page)})
-        host.wake.wait(None if sample else 2)
+            send({"type": "view", "tree": run_tree(run, log, note, page, tab)})
+        # A key is answered at once; otherwise the run is read again in two seconds.
+        if not host.keys:
+            host.wake.wait(None if sample else 2)
         host.wake.clear()
         asked = host.resync or bool(host.keys)
         page = toggled_page(host, settings, page, live=not sample)
+        for key in host.keys:
+            if key in ("Right", "l", "Tab"):
+                tab += 1
+            elif key in ("Left", "h"):
+                tab -= 1
         del host.keys[:], host.clicks[:]
         if sample and asked and not host.quit:
             host.resync = False
-            send({"type": "view", "tree": run_tree(run, log, note, page)})
+            send({"type": "view", "tree": run_tree(run, log, note, page, tab)})
 
 
 APPS = {"gpu": run_gpu, "probe": run_probe, "runs": run_runs, "run": run_run}
