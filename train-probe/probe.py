@@ -1080,6 +1080,54 @@ TYPES = {".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=u
          ".css": "text/css; charset=utf-8", ".svg": "image/svg+xml", ".json": "application/json"}
 
 
+def running_path(state):
+    return os.path.join(state, "running.json")
+
+
+def running_write(state, port):
+    """Say which copy of this program runs, where only its user can write:
+    the state folder is 0700. An app that would replace this one reads the
+    process from here, never from what answers on the port."""
+    path = running_path(state)
+    try:
+        fd = os.open(path + ".tmp", os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w") as f:
+            json.dump({"pid": os.getpid(), "stamp": STARTED_AS, "port": port}, f)
+        os.replace(path + ".tmp", path)
+    except OSError:
+        pass
+
+
+def is_this_program(pid):
+    """Whether process `pid` is a train-probe of this user: its command
+    line names probe.py and it is ours to signal."""
+    if not isinstance(pid, int) or pid <= 1 or pid == os.getpid():
+        return False
+    try:
+        if os.path.isdir("/proc/%d" % pid):
+            if os.stat("/proc/%d" % pid).st_uid != os.getuid():
+                return False
+            argv = (read("/proc/%d/cmdline" % pid) or b"").split(b"\0")
+        else:
+            out = subprocess.run(["ps", "-o", "uid=,command=", "-p", str(pid)], capture_output=True, text=True, timeout=5)
+            uid, _, command = out.stdout.strip().partition(" ")
+            if out.returncode != 0 or uid.strip() != str(os.getuid()):
+                return False
+            argv = [a.encode() for a in command.split()]
+    except (OSError, ValueError, subprocess.SubprocessError):
+        return False
+    return any(os.path.basename(a) == b"probe.py" for a in argv) and b"app" not in argv[:4]
+
+
+def running(state):
+    """The train-probe that says it runs from this state folder, if its
+    process is there and is one: {pid, stamp, port}."""
+    said = json_file(running_path(state))
+    if isinstance(said, dict) and is_this_program(said.get("pid")):
+        return said
+    return None
+
+
 class Handler(http.server.BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
     probe = None
@@ -1104,8 +1152,6 @@ class Handler(http.server.BaseHTTPRequestHandler):
         parts = [urllib.parse.unquote(p) for p in url.path.split("/") if p]
         probe = self.probe
         try:
-            if parts == ["v1", "about"]:
-                return self.answer(200, {"pid": os.getpid(), "stamp": STARTED_AS})
             if parts == ["v1", "gpu"]:
                 return self.answer(200, probe.gpu())
             if parts == ["v1", "gpu", "history"]:
@@ -1194,6 +1240,7 @@ def serve(probe, port, interval, ready=None):
             time.sleep(max(0.2, interval - (time.time() - started)))
 
     threading.Thread(target=loop, daemon=True).start()
+    running_write(probe.state, server.server_address[1])
     if ready:
         ready(server)
     server.serve_forever()

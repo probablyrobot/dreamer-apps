@@ -12,7 +12,9 @@ You rarely start it yourself: an app that needs it starts it when nothing
 answers on its port, and it keeps running after the app's pane closes, so
 its history has no gaps. After an update of this app, the next app to
 start replaces the running collector with the new one; the history is on
-disk and is kept. Its output goes to `probe.log` beside the history. `TRAIN_PROBE_PORT` moves it and the apps to another port.
+disk and is kept. Which process to replace is read from `running.json` in
+the state folder, which only you can write, and the process is checked to
+be a train-probe of yours first: never from what answers on the port. Its output goes to `probe.log` beside the history. `TRAIN_PROBE_PORT` moves it and the apps to another port.
 
 `apps.py` holds the apps' views (`python3 probe.py app gpu`), and `web/`
 their pages. Every page comes from this one port. That is what lets a

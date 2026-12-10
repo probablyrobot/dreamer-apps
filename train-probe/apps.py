@@ -47,24 +47,25 @@ def ensure_probe():
     """Start train-probe when nothing answers on its port. It outlives the
     app, so its history has no gaps while panes come and go. Returns why
     it could not be started, or None."""
+    state = probe.default_state()
     try:
-        about = get("/v1/about", timeout=1)
-        if about.get("stamp") == probe.stamp():
+        get("/v1/gpu", timeout=1)
+        # Something answers. If it is an older copy of train-probe, left
+        # running by an update of this app, this one takes its place; its
+        # history is on disk and is kept. Which process that is comes from
+        # the state folder, which only this user can write, and the process
+        # is checked to be a train-probe of this user before it is
+        # signalled: never from what answers on the port.
+        old = probe.running(state)
+        if old is None or old.get("stamp") == probe.stamp() or old.get("port") != port():
             return None
-        # An update of this app left an older train-probe running: this
-        # one takes its place. Its history is on disk and is kept.
-        os.kill(int(about["pid"]), 15)
+        os.kill(old["pid"], 15)
         for _ in range(30):
             time.sleep(0.1)
-            try:
-                get("/v1/about", timeout=1)
-            except (OSError, ValueError):
+            if not probe.is_this_program(old["pid"]):
                 break
-    except urllib.error.HTTPError:
-        return None         # a train-probe from before it said which it was
-    except (OSError, ValueError, KeyError, TypeError):
+    except (OSError, ValueError):
         pass
-    state = probe.default_state()
     os.makedirs(state, mode=0o700, exist_ok=True)
     try:
         with open(os.path.join(state, "probe.log"), "ab") as log:
