@@ -775,9 +775,13 @@ def publish(cfg, data, note):
 
 class Page(http.server.BaseHTTPRequestHandler):
     def ours(self):
-        """Whether the request names this server by its loopback address. A page
-        elsewhere that points a name of its own at 127.0.0.1 does not."""
-        return self.headers.get("Host") == "127.0.0.1:%d" % PORT
+        """Whether the request names this machine's loopback, on any port: the
+        page may be reached from another machine through a forward, which
+        listens on a port of its own. A page elsewhere that points a name of
+        its own at 127.0.0.1 does not."""
+        host = self.headers.get("Host") or ""
+        name = host if host.endswith("]") else host.rsplit(":", 1)[0]
+        return name.lower() in ("127.0.0.1", "localhost", "[::1]")
 
     def do_GET(self):
         if not self.ours():

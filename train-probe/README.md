@@ -103,9 +103,21 @@ ln -s "$(dream config-dir)/apps/probablyrobot.train-probe/train-wrap" ~/.local/b
   `end.json` (the exit status, and why it failed). A value that is not a
   finite number is left out.
 
-The hooks have been tested against stand-ins with the parts of the
-libraries' interfaces they use, not yet against the libraries
-themselves.
+The unit tests use stand-ins with the parts of the libraries'
+interfaces the hooks use. The real libraries were tried by hand on an
+RTX 3090 Ti with the scripts in `examples/` (torch 2.15, transformers
+5.27, peft 0.22, lightning 2.6, stable-baselines3 2.9):
+
+```sh
+train-wrap python examples/tiny_lora.py       # a few minutes of LoRA tuning on a 0.5B model
+train-wrap python examples/tiny_lightning.py  # a minute of Lightning, from scratch
+train-wrap python examples/tiny_ppo.py        # a minute of PPO on the CPU
+python examples/tiny_lora.py > run.log        # without the wrapper: found by its files
+```
+
+Lightning says nothing of what a run is for or whether its model was
+pretrained, so a Lightning run has no kind unless its metrics or command
+line tell.
 
 ## Read it
 

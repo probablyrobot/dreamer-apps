@@ -43,6 +43,24 @@ To keep one at the side of every window, pin it in `dreamer.yaml`
 With an earlier Dreamer, clone the repository and install a folder:
 `dream app install fx`.
 
+## A training layout
+
+`workspaces/training.yaml` opens a session for a machine with a GPU: a
+shell on the left, for an agent harness or the training itself, and on
+the right the GPUs, the runs, and the run chosen. A second window shows
+the same as web pages.
+
+```sh
+dream app install https://github.com/probablyrobot/dreamer-apps \
+  --app train-probe --app gpu --app train-runs --app train-run
+dream workspace up workspaces/training.yaml     # from a checkout
+```
+
+From another machine, connect the GPU host (`dream hosts connect NAME`)
+and open its `training` session there. The apps' own views read the same
+through the connection; their web pages are drawn by the desktop you sit
+at, through a forward to the host's loopback.
+
 ## Work on an app
 
 ```sh
