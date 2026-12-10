@@ -9,6 +9,9 @@ Each folder with an `app.toml` is one app.
 | `fx/` | `probablyrobot.fx` | Live exchange rates: a board of pairs, a chart, and the majors against each other |
 | `fx-news/` | `probablyrobot.fx-news` | News and the economic calendar for the pair selected in `fx`; needs `fx` installed |
 
+`train-probe/` is not an app: it is the program the GPU and training apps
+read from, on the machine with the GPU. See its README.
+
 ## Install
 
 With Dreamer 0.19 or later, straight from the repository:
