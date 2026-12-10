@@ -154,7 +154,6 @@
   <button type="button" class="link add" data-add="ticker">+ Add ticker</button>
   <h2>Weather</h2>
   <div class="card">
-    <label class="row opt"><span>This location</span><input type="checkbox" id="set-here"></label>
     <label class="row opt"><span>Unit</span><select id="set-unit"><option value="celsius">°C</option><option value="fahrenheit">°F</option></select></label>
     <div id="set-places"></div>
   </div>
@@ -492,7 +491,6 @@ async function openSettings() {
   order = on.map((n) => [n, true]).concat(Object.keys(NAMES).filter((n) => !on.includes(n)).map((n) => [n, false]));
   sections();
   $("set-tickers").innerHTML = (cfg.tickers || []).map(ticker).join("");
-  $("set-here").checked = !!cfg.weather.here;
   $("set-unit").value = cfg.weather.unit === "fahrenheit" ? "fahrenheit" : "celsius";
   $("set-places").innerHTML = (cfg.weather.places || []).map(place).join("");
   for (const id of ["anthropic", "openai"]) {
@@ -532,7 +530,6 @@ $("settings").addEventListener("submit", async (e) => {
     const symbol = r.querySelector(".sym").value.trim();
     return { symbol, name: r.querySelector(".nam").value.trim() || symbol };
   }).filter((t) => t.symbol);
-  next.weather.here = $("set-here").checked;
   next.weather.unit = $("set-unit").value;
   next.weather.places = [...$("set-places").children].map((r) =>
     r.dataset.keep ? JSON.parse(r.dataset.keep) : r.querySelector(".plc").value.trim()).filter(Boolean);

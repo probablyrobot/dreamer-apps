@@ -36,9 +36,8 @@ DEFAULTS = {
         {"symbol": "BTC-USD", "name": "Bitcoin"},
     ],
     "weather": {
-        # Where this machine is, found from its network address (ipwho.is).
-        "here": True,
-        # More places: a name as a map search would find it, or
+        # The first place is always where this machine is, found from its
+        # network address (ipwho.is). More places: a name as a map search would find it, or
         # {"name": ..., "latitude": ..., "longitude": ...}.
         "places": ["London", "New York", "San Francisco"],
         # "celsius" or "fahrenheit".
@@ -494,9 +493,7 @@ def place(setting):
     p = None
     try:
         if setting == "here":
-            d = get("https://ipwho.is/?fields=success,city,latitude,longitude")
-            if d.get("success"):
-                p = {"name": d["city"], "latitude": d["latitude"], "longitude": d["longitude"]}
+            return here()
         elif isinstance(setting, dict):
             p = setting
         else:
@@ -512,9 +509,49 @@ def place(setting):
     return p
 
 
+HERE_FILE = os.path.join(os.environ.get("XDG_STATE_HOME") or os.path.expanduser("~/.local/state"),
+                         "dreamer-sidebar", "here.json")
+here_found = [0.0, None]  # when it was last asked, and what was found
+
+
+def here():
+    """Where this machine is, from its network address: asked again every
+    half hour, since a laptop moves. When the lookup fails, the last place
+    found stands, also across a restart; None only when none ever was."""
+    if here_found[1] is None:
+        try:
+            with open(HERE_FILE) as f:
+                kept = json.load(f)
+            if isinstance(kept, dict) and {"name", "latitude", "longitude"} <= set(kept):
+                here_found[1] = kept
+        except (OSError, ValueError):
+            pass
+    if time.time() - here_found[0] < 1800 and here_found[1]:
+        return here_found[1]
+    here_found[0] = time.time()
+    try:
+        d = get("https://ipwho.is/?fields=success,city,latitude,longitude")
+        if d.get("success") and d.get("city"):
+            p = {"name": d["city"], "latitude": d["latitude"], "longitude": d["longitude"]}
+            if p != here_found[1]:
+                here_found[1] = p
+                os.makedirs(os.path.dirname(HERE_FILE), exist_ok=True)
+                with open(HERE_FILE + ".tmp", "w") as f:
+                    json.dump(p, f)
+                os.replace(HERE_FILE + ".tmp", HERE_FILE)
+    except Exception:
+        pass
+    return here_found[1]
+
+
 def weather(cfg):
     w = cfg["weather"]
-    settings = (["here"] if w.get("here") else []) + list(w.get("places") or [])
+    # Where this machine is comes first, always; a place listed again
+    # below it is not shown twice.
+    first = here()
+    listed = [s for s in (w.get("places") or [])
+              if not (first and isinstance(s, str) and s.strip().lower() == first["name"].lower())]
+    settings = ["here"] + listed
     places = [(s, place(s)) for s in settings]
     found = [p for _, p in places if p]
     reports = []
