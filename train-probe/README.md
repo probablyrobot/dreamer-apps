@@ -73,12 +73,18 @@ ln -s "$(dream config-dir)/apps/probablyrobot.train-probe/train-wrap" ~/.local/b
 - **The command runs as it would without it:** the same terminal, input
   and exit status. On a terminal, a copy of what it prints is kept for
   the run's page.
-- **transformers and Lightning** trainers get a callback when their
-  module is imported (a `sitecustomize.py` on `PYTHONPATH`, which then
+- **transformers, Lightning and stable-baselines3** are hooked when
+  their module is imported (a `sitecustomize.py` on `PYTHONPATH`, which then
   runs the environment's own, if it has one). PEFT, TRL's `SFTTrainer`
   and anything else built on `transformers.Trainer` are covered by that.
   The callback writes what the trainer logs, at the trainer's own
-  logging interval, from the main process only.
+  logging interval, from the main process only. It also says what tells
+  the run's kind: the trainer's class (TRL's `DPOTrainer` and
+  `GRPOTrainer` are `transformers.Trainer`s), whether the model was
+  loaded pretrained, its adapters and quantization, how many of its
+  parameters are trained, and the size of the dataset. A
+  stable-baselines3 algorithm reports its timesteps and what it logs
+  (`rollout/ep_rew_mean` and the rest).
 - **A hand-written loop** calls one function. Outside `train-wrap` it
   does nothing, so the call can stay in the script:
 
@@ -113,12 +119,32 @@ themselves.
 | `POST /v1/select` `{"id": ID}` | Choose the run the one-run view shows. The only thing that can be changed, and only by this server's own pages |
 | `/v1/events` | A server-sent event stream: a `sample` event after every sample |
 
+### What kind of run it is
+
+Each run has a `kind`: whether a model is trained from scratch or an
+existing one tuned, how, and what for. The apps show it in words, such
+as `tuning with QLoRA (4-bit, r=16), supervised` or `training from
+scratch, reinforcement learning (PPO)`.
+
+| Part | Values | Read from, best first |
+| --- | --- | --- |
+| `stage` | `tuning`, `training from scratch`, `continuing`; `, resumed` when started from a checkpoint | The hook: a model loaded from a hub or a folder has a name, one made from a config has none. Else: an adapter, or a base model named on the command line, means tuning |
+| `method` | `full fine-tuning`, `LoRA`, `QLoRA`, `DoRA`, and PEFT's other methods | The hook (the model's PEFT config; `bits` when its weights are loaded in 4 or 8 bits); `adapter_config.json`; `lora`, `qlora`, `load_in_4bit` on the command line |
+| `aim` | `supervised`, `preference tuning (DPO)` and its relatives, `reinforcement learning (GRPO)`, `(PPO)`, …, `reward model` | The hook (the trainer's class); the names of the metrics (`rewards/chosen` is preference tuning, `rollout/ep_rew_mean` is RL); the command line |
+| `trainable`, `total`, `examples` | Parameters trained and in all, and the size of the dataset | The hook only |
+
+A part that nothing tells is `null`, and left out of the words: a run is
+never called something on a guess. A run that reports rewards has a
+reward chart, shown before its loss, and the list shows its reward in
+place of a loss.
+
 The run chosen is kept in `selected` beside the history. With none
 chosen, or when the chosen one is no longer known, it is the newest
 running run, else the newest.
 
 A metric goes on the loss chart when its name holds `loss` or
-`perplexity`, on the learning-rate chart when it is `lr` or
+`perplexity`, on the reward chart when it holds `reward`, `return` or
+`ep_rew`, on the learning-rate chart when it is `lr` or
 `learning_rate`, and on the third chart otherwise. Runtimes, samples per
 second, `epoch` and `total_flos` are not drawn.
 

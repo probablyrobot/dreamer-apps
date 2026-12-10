@@ -1,8 +1,8 @@
 ┌ Training runs ───────────────────────────────────────────────────────────────┐
-│┌ State, done, loss, time left, running for, name ───────────────────────────┐│
-││> running   25%  loss 1.103   6m left      2h 00m  lora-r16                 ││
-││  ended    100%  loss 0.7412               5h 33m  train.py                 ││
-││  failed                                   1h 00m  full-finetune            ││
+│┌ State, done, loss or reward, time left, running for, name, kind ───────────┐│
+││> running   25%  loss 1.103     6m left      2h 00m  lora-r16   tuning with ││
+││  ended    100%  reward 187.4                5h 33m  train.py   training fro││
+││  failed                                     1h 00m  full-finetune          ││
 ││                                                                            ││
 ││                                                                            ││
 ││                                                                            ││

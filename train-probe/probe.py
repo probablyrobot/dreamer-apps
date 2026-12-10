@@ -551,6 +551,7 @@ def finish(run):
     for p in run["points"]:
         last.update(p["metrics"])
     run["last"] = last
+    run["kind"] = describe(run)
     return run
 
 
@@ -580,6 +581,8 @@ def wrapped_run(folder):
             run["pid"] = line["pid"]
         if line.get("out_dir"):
             run["out_dir"] = line["out_dir"]
+        if isinstance(line.get("kind"), dict):
+            run.setdefault("told", {}).update(line["kind"])
         if not isinstance(line.get("step"), int):
             continue
         metrics = {k: v for k, v in (line.get("metrics") or {}).items() if isinstance(v, (int, float))}
@@ -691,6 +694,147 @@ def discovered_run(p, gpu):
     return run
 
 
+# --- what kind of run it is -------------------------------------------------
+
+PEFT_NAMES = {"LORA": "LoRA", "ADALORA": "AdaLoRA", "IA3": "IA³", "LOHA": "LoHa", "LOKR": "LoKr", "OFT": "OFT", "BOFT": "BOFT",
+              "VERA": "VeRA", "PREFIX_TUNING": "prefix tuning", "PROMPT_TUNING": "prompt tuning", "P_TUNING": "P-tuning",
+              "ADAPTION_PROMPT": "adaption prompt"}
+# A trainer's class, or an RL algorithm's, and what it trains for.
+PREFERENCE = ("DPO", "ORPO", "KTO", "CPO", "BCO", "IPO")
+RL = ("GRPO", "PPO", "A2C", "SAC", "TD3", "DQN", "DDPG", "TRPO", "REINFORCE", "IMPALA", "APPO")
+
+
+def aim_of_class(name):
+    """What a trainer of this class trains for, when its name says."""
+    upper = (name or "").upper()
+    for word in PREFERENCE:
+        if upper.startswith(word):
+            return "preference tuning (%s)" % word
+    for word in RL:
+        if upper.startswith(word) or upper == word:
+            return "reinforcement learning (%s)" % word
+    if upper.startswith("REWARD"):
+        return "reward model"
+    if upper.startswith("SFT"):
+        return "supervised"
+    return None
+
+
+def aim_of_metrics(names):
+    """What the names of a run's metrics give away."""
+    low = [n.lower() for n in names]
+    if any(n.startswith("rewards/chosen") or n.startswith("rewards/rejected") or "rewards/margins" in n for n in low):
+        return "preference tuning"
+    if any("ep_rew" in n or "episodic_return" in n or "episode_reward" in n or n.startswith("rollout/") for n in low):
+        return "reinforcement learning"
+    if any(n in ("reward", "train/reward", "rewards/mean") or n.endswith("/reward") or n.endswith("reward_mean") for n in low):
+        return "reinforcement learning"
+    return None
+
+
+def words_in(argv):
+    """The words of a command line, split at what separates them."""
+    return set(w for a in argv or [] for w in re.split(r"[^a-z0-9]+", os.path.basename(a).lower() if "/" in a else a.lower()) if w)
+
+
+def describe(run):
+    """What a run is, as far as it can be told: whether a model is trained
+    from scratch or an existing one tuned, how (full, LoRA, QLoRA, ...),
+    and for what (supervised, preference tuning, reinforcement learning).
+    What cannot be told is left out, not guessed."""
+    told = run.get("told") or {}            # from train-wrap's hook: exact
+    peft = run.get("peft") or {}
+    cfg = run.get("config") or {}
+    words = words_in(run.get("command"))
+    names = set()
+    for p in run.get("points") or []:
+        names.update(p["metrics"])
+    kind = {"stage": None, "base": None, "method": None, "bits": None, "aim": None, "trainable": None, "total": None, "examples": None}
+
+    # How the model is changed.
+    bits = told.get("bits")
+    if bits is None:
+        if words & {"qlora", "4bit"} or {"load", "in", "4bit"} <= words:
+            bits = 4
+        elif "8bit" in words or {"load", "in", "8bit"} <= words:
+            bits = 8
+    kind["bits"] = bits
+    ptype = peft.get("peft_type")
+    if ptype:
+        method = "DoRA" if ptype == "LORA" and peft.get("use_dora") else PEFT_NAMES.get(ptype, str(ptype))
+        if method == "LoRA" and bits:
+            method = "QLoRA"
+        kind["method"] = method
+    elif told.get("full"):
+        kind["method"] = "full fine-tuning" if told.get("pretrained") else "full"
+    elif words & {"qlora"}:
+        kind["method"] = "QLoRA"
+    elif words & {"lora", "peft"}:
+        kind["method"] = "LoRA"
+
+    # Trained from scratch, or an existing model tuned.
+    base = peft.get("base_model_name_or_path") or cfg.get("model")
+    if told.get("rl_from_scratch") is not None:
+        kind["stage"] = "training from scratch" if told["rl_from_scratch"] else "continuing"
+    elif ptype:
+        kind["stage"] = "tuning"
+    elif told.get("pretrained") is not None:
+        kind["stage"] = "tuning" if told["pretrained"] else "training from scratch"
+    elif base:
+        kind["stage"] = "tuning"
+    if kind["stage"] == "tuning" and isinstance(base, str):
+        kind["base"] = base
+    if told.get("resumed") and kind["stage"]:
+        kind["stage"] += ", resumed"
+
+    # What for.
+    aim = aim_of_class(told.get("trainer")) or aim_of_metrics(names)
+    if aim is None:
+        for word in PREFERENCE:
+            if word.lower() in words:
+                aim = "preference tuning (%s)" % word
+        for word in RL:
+            if word.lower() in words:
+                aim = "reinforcement learning (%s)" % word
+        if aim is None and words & {"rlhf", "rl"}:
+            aim = "reinforcement learning"
+        if aim is None and words & {"sft"}:
+            aim = "supervised"
+    if aim is None and told.get("trainer"):
+        aim = "supervised"                  # a plain trainer minimises a loss over examples
+    kind["aim"] = aim
+    for key in ("trainable", "total", "examples"):
+        if isinstance(told.get(key), int) and told[key] > 0:
+            kind[key] = told[key]
+    kind["label"] = kind_label(kind, peft)
+    return kind
+
+
+def kind_label(kind, peft):
+    """The kind in a few words: `tuning with QLoRA (4-bit, r=16), supervised`."""
+    parts = []
+    how = kind["method"]
+    if how:
+        detail = []
+        if kind["bits"] and how in ("QLoRA", "LoRA", "DoRA"):
+            detail.append("%d-bit" % kind["bits"])
+        if peft.get("r") is not None:
+            detail.append("r=%s" % peft["r"])
+        how += " (%s)" % ", ".join(detail) if detail else ""
+    stage, _, resumed = (kind["stage"] or "").partition(", resumed")
+    resumed = ", resumed" if _ else ""
+    if how and how.startswith("full"):
+        # Tuning every weight of an existing model, or training one from scratch.
+        parts.append(("full fine-tuning" if stage == "tuning" else stage or how) + resumed)
+    elif stage and how:
+        parts.append("%s with %s%s" % (stage, how, resumed))
+    elif stage or how:
+        parts.append((stage or how) + resumed)
+    if kind["aim"]:
+        parts.append(kind["aim"])
+    return ", ".join(parts)
+
+
 # Numbers a trainer logs that say nothing of how the training goes.
 HOUSEKEEPING = ("runtime", "per_second", "total_flos", "epoch", "step")
 
@@ -703,6 +847,10 @@ def kind_of(name):
         return None
     if "loss" in low or "perplexity" in low:
         return "loss"
+    # What a policy earns: an RL run's rewards and returns, a preference
+    # tuning's rewards of the chosen and the rejected answer.
+    if ("reward" in low or "return" in low or "ep_rew" in low) and "accurac" not in low:
+        return "reward"
     if low in ("lr", "learning_rate") or low.endswith("/lr") or low.endswith("learning_rate") or low.startswith("lr-") or low.startswith("lr/"):
         return "lr"
     return "other"

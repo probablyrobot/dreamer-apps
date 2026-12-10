@@ -30,6 +30,22 @@ function mainLoss(last) {
   return null;
 }
 
+// A run that earns rewards is read by its reward, any other by its loss.
+function mainReward(last) {
+  for (const n of Object.keys(last || {}).sort()) {
+    const low = n.toLowerCase();
+    if ((low.includes("reward") || low.includes("return") || low.includes("ep_rew")) && !low.includes("accurac")) return last[n];
+  }
+  return null;
+}
+
+// A count of parameters or examples: 3.2B, 16.8M, 52k.
+function count(n) {
+  for (const [size, unit] of [[1e9, "B"], [1e6, "M"], [1e3, "k"]])
+    if (n >= size) return String(Number((n / size).toFixed(1))) + unit;
+  return String(n);
+}
+
 // The live channel: `on(sample)` after every sample of the probe, and the foot says whether it is connected.
 function follow(on) {
   const live = (ok, words) => { $("#live").classList.toggle("off", !ok); $("#note").textContent = words; };

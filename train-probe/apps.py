@@ -418,6 +418,35 @@ def main_loss(last):
     return None
 
 
+def count(n):
+    """A count of parameters or examples: 3.2B, 16.8M, 52k."""
+    for size, unit in ((1e9, "B"), (1e6, "M"), (1e3, "k")):
+        if n >= size:
+            return ("%.1f" % (n / size)).rstrip("0").rstrip(".") + unit
+    return str(n)
+
+
+def trained_words(kind):
+    """How much of the model is trained, and on how much, when the run said."""
+    parts = []
+    if kind.get("trainable") and kind.get("total"):
+        share = 100.0 * kind["trainable"] / kind["total"]
+        parts.append("trains %s of %s parameters (%s%%)" % (count(kind["trainable"]), count(kind["total"]),
+                                                             ("%.2f" % share) if share < 10 else "%d" % round(share)))
+    if kind.get("bits"):
+        parts.append("base loaded in %d-bit" % kind["bits"])
+    if kind.get("examples"):
+        parts.append("%s examples" % count(kind["examples"]))
+    return "   ".join(parts)
+
+
+def main_reward(last):
+    for name in sorted(last or {}):
+        if probe.kind_of(name) == "reward":
+            return name, last[name]
+    return None
+
+
 def run_line(run, now):
     share = "    "
     if run.get("step") is not None and run.get("total"):
@@ -425,11 +454,14 @@ def run_line(run, now):
     when = run.get("ended") or now
     lasted = age(when - run["started"]) if run.get("started") else "–"
     loss = main_loss(run.get("last") or {})
-    return "%-8s %s  %-12s %-11s %7s  %s" % (
-        run.get("state") or "", share,
-        "loss " + number(loss) if loss is not None else "",
+    reward = main_reward(run.get("last"))
+    # A run that earns rewards is read by its reward, any other by its loss.
+    figure = "reward " + number(reward[1]) if reward else ("loss " + number(loss) if loss is not None else "")
+    label = (run.get("kind") or {}).get("label")
+    return "%-8s %s  %-14s %-11s %7s  %s%s" % (
+        run.get("state") or "", share, figure,
         left(run.get("eta")) if run.get("eta") is not None else "",
-        lasted, run.get("name") or run["id"])
+        lasted, run.get("name") or run["id"], "   " + label if label else "")
 
 
 def runs_tree(listed, cursor, note, page):
@@ -445,7 +477,7 @@ def runs_tree(listed, cursor, note, page):
         return {"title": "Training runs", "status": status, "root": {"key": "none", "type": "text", "text": words}}
     items = [{"key": r["id"], "type": "item",
               "cells": [("> " if r["id"] == listed.get("selected") else "  ") + run_line(r, now)]} for r in runs]
-    root = {"key": "runs", "type": "list", "title": "State, done, loss, time left, running for, name",
+    root = {"key": "runs", "type": "list", "title": "State, done, loss or reward, time left, running for, name, kind",
             "selected": cursor if any(r["id"] == cursor for r in runs) else runs[0]["id"], "children": items}
     return {"title": "Training runs", "status": status, "focus": "runs", "root": root}
 
@@ -460,17 +492,20 @@ def run_tree(run, log, note, page):
                 "root": {"key": "none", "type": "text", "text": "No training run to show yet."}}
     children = []
     head = [run.get("state") or ""]
-    if run.get("framework"):
-        head.append(run["framework"])
+    kind = run.get("kind") or {}
+    if kind.get("label"):
+        head.append(kind["label"])
     model = (run.get("config") or {}).get("model") or (run.get("peft") or {}).get("base_model_name_or_path")
     if model:
         head.append(str(model))
-    peft = run.get("peft") or {}
-    if peft.get("peft_type"):
-        head.append("%s%s" % (peft["peft_type"], " r=%s" % peft["r"] if peft.get("r") is not None else ""))
+    if run.get("framework"):
+        head.append(run["framework"])
     if run.get("gpu") is not None:
         head.append("GPU %s%s" % (run["gpu"], ", %s GB" % gb(run["gpu_mem"]) if run.get("gpu_mem") is not None else ""))
     children.append(text("head", "   ".join(head)))
+    size = trained_words(kind)
+    if size:
+        children.append(text("size", size))
     if run.get("error"):
         children.append(text("error", "ended with: %s" % run["error"]))
     words = progress_words(run)
@@ -483,10 +518,12 @@ def run_tree(run, log, note, page):
     if shown:
         children.append(text("last", "   ".join("%s %s" % (k, number(v)) for k, v in shown)))
     charts = run.get("charts") or {}
-    for kind, title, label in (("loss", "Loss", "loss"), ("lr", "Learning rate", "lr"), ("other", "Other metrics", "")):
-        lines = [l for l in charts.get(kind) or [] if len(l["points"]) >= 2]
+    # A run that earns rewards is read by them first.
+    for which, title, label in (("reward", "Reward", "reward"), ("loss", "Loss", "loss"), ("lr", "Learning rate", "lr"),
+                                ("other", "Other metrics", "")):
+        lines = [l for l in charts.get(which) or [] if len(l["points"]) >= 2]
         if lines:
-            chart = {"key": "chart-" + kind, "type": "chart", "title": title, "series": lines[:4],
+            chart = {"key": "chart-" + which, "type": "chart", "title": title, "series": lines[:4],
                      "x": "step", "xLabel": "step", "yLabel": label or "value", "legend": True}
             children.append(chart)
     sources = run.get("sources") or {}
@@ -506,11 +543,14 @@ def run_tree(run, log, note, page):
 
 SAMPLE_RUNS = {"at": 1796400000.0, "selected": "w-sample", "runs": [
     {"id": "w-sample", "name": "lora-r16", "state": "running", "started": 1796392800.0, "ended": None,
-     "step": 250, "total": 1000, "rate": 2.08, "eta": 360.6, "last": {"loss": 1.1034, "learning_rate": 0.00015}},
+     "step": 250, "total": 1000, "rate": 2.08, "eta": 360.6, "last": {"loss": 1.1034, "learning_rate": 0.00015},
+     "kind": {"label": "tuning with QLoRA (4-bit, r=16), supervised", "bits": 4, "trainable": 9175040, "total": 3221924864,
+              "examples": 51760}},
     {"id": "p-900-1", "name": "train.py", "state": "ended", "started": 1796300000.0, "ended": 1796320000.0,
-     "step": 4000, "total": 4000, "rate": None, "eta": None, "last": {"loss": 0.7412}},
+     "step": 4000, "total": 4000, "rate": None, "eta": None, "last": {"rollout/ep_rew_mean": 187.4, "train/loss": 0.7412},
+     "kind": {"label": "training from scratch, reinforcement learning (PPO)"}},
     {"id": "w-old", "name": "full-finetune", "state": "failed", "started": 1796200000.0, "ended": 1796203600.0,
-     "step": 120, "total": None, "rate": None, "eta": None, "last": {}},
+     "step": 120, "total": None, "rate": None, "eta": None, "last": {}, "kind": {"label": ""}},
 ]}
 SAMPLE_RUN = dict(SAMPLE_RUNS["runs"][0], framework="transformers", gpu=0, gpu_mem=19800.0,
                   config={"model": "meta-llama/Llama-3.2-3B"}, peft={"peft_type": "LORA", "r": 16},

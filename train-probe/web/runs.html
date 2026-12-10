@@ -41,7 +41,7 @@
 <body>
 <div class="top"><h1>Training runs</h1><span id="count"></span></div>
 <main class="scroll">
-  <div class="heads" id="heads" hidden><span>State</span><span>Run</span><span>Progress</span><span class="n">Loss</span><span class="n">Time left</span><span class="n">Running for</span></div>
+  <div class="heads" id="heads" hidden><span>State</span><span>Run</span><span>Progress</span><span class="n">Loss or reward</span><span class="n">Time left</span><span class="n">Running for</span></div>
   <div class="card runs" id="runs"></div>
 </main>
 <div class="foot"><i class="live off" id="live"></i><span class="grow" id="note">Connecting…</span></div>
@@ -61,14 +61,14 @@ function draw(d) {
     return;
   }
   $("#runs").innerHTML = runs.map(r => {
-    const s = share(r), loss = mainLoss(r.last);
+    const s = share(r), loss = mainLoss(r.last), reward = mainReward(r.last);
     const where = r.step == null ? "no progress reported" : r.total ? `step ${r.step} of ${r.total}` : `step ${r.step}`;
-    const sub = [r.framework, r.config && r.config.model, r.gpu != null ? "GPU " + r.gpu : null].filter(Boolean).join("   ");
+    const sub = [r.kind && r.kind.label, r.config && r.config.model, r.gpu != null ? "GPU " + r.gpu : null].filter(Boolean).join("   ");
     return `<button class="run${r.id === selected ? " sel" : ""}" data-id="${esc(r.id)}" aria-pressed="${r.id === selected}">
       <span>${statePill(r.state)}</span>
       <span class="name"><b>${esc(r.name || r.id)}</b><span>${esc(sub)}</span></span>
       <span class="prog${r.state === "running" ? "" : " done"}">${s == null ? "" : `<div class="bar"><i style="width:${(s * 100).toFixed(1)}%"></i></div>`}<span>${where}${s == null ? "" : "   " + Math.round(s * 100) + "%"}</span></span>
-      <span class="n">${loss == null ? "–" : number(loss)}</span>
+      <span class="n">${reward != null ? number(reward) + "<small>reward</small>" : loss == null ? "–" : number(loss)}</span>
       <span class="n">${r.eta == null ? "–" : age(r.eta)}</span>
       <span class="n">${r.started ? age((r.ended || now) - r.started) : "–"}<small>${r.ended ? "ended" : ""}</small></span>
     </button>`;
