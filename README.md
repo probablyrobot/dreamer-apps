@@ -83,3 +83,9 @@ your other machines. (Before Dreamer 0.20 the settings are in
 `~/.config/dreamer-sidebar/` and `~/.config/dreamer-fx/`; they move by
 themselves.) Keys and tokens never go in a package or in a settings file:
 an app reads them from your shell by name.
+
+## License
+
+Apache-2.0. See [LICENSE](LICENSE) and [NOTICE](NOTICE). uPlot, bundled
+in `train-probe/web/vendor/`, keeps its MIT license
+([LICENSE](train-probe/web/vendor/LICENSE)).
