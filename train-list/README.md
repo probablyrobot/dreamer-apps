@@ -4,8 +4,8 @@ The training runs on the machine it runs on, running ones first. It needs
 `train-probe` installed beside it.
 
 ```sh
-dream app install https://github.com/probablyrobot/dreamer-apps --app train-probe --app train-runs --app train-run
-dream app launch probablyrobot.train-runs
+dream app install https://github.com/probablyrobot/dreamer-apps --app train-probe --app train-list --app train-run
+dream app launch probablyrobot.train-list
 ```
 
 Each line is a run: its state, how far it is, its loss, the time left,

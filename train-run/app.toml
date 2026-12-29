@@ -1,10 +1,10 @@
 # One training run: progress, loss and learning-rate curves, checkpoints,
-# and the end of its output. It shows the run chosen in the train-runs app,
+# and the end of its output. It shows the run chosen in the train-list app,
 # else the newest running one. It reads from train-probe, which must be
 # installed too. `p` swaps the view for the web page.
 schema_version = 2
 id = "probablyrobot.train-run"
-version = "0.1.1"
+version = "0.1.2"
 title = "Training run"
 # daemon.version tells a preview (answered from fixtures) from a real pane.
 capabilities = ["process", "daemon.version"]
