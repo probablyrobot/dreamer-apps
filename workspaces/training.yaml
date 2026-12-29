@@ -5,7 +5,7 @@
 #   dream workspace up workspaces/training.yaml      (from this repository)
 #
 # Needs these apps installed: probablyrobot.train-probe, probablyrobot.gpu,
-# probablyrobot.train-runs, probablyrobot.train-run.
+# probablyrobot.train-list, probablyrobot.train-run.
 #
 # The first window shows the apps' own views, which read the same in the
 # desktop, in a plain terminal, and in a window on another machine. The
@@ -27,7 +27,7 @@ windows:
           panes:
             - app: probablyrobot.gpu
               size: 36%
-            - app: probablyrobot.train-runs
+            - app: probablyrobot.train-list
               size: 20%
             - app: probablyrobot.train-run
   - name: pages

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""The train-runs app: runs train-probe's program, asking for its view."""
+"""The train-list app: runs train-probe's program, asking for its view."""
 
 import os
 import sys

@@ -3,7 +3,7 @@
 # app. It reads from train-probe, which must be installed too. `p` swaps
 # the view for the web page.
 schema_version = 2
-id = "probablyrobot.train-runs"
+id = "probablyrobot.train-list"
 version = "0.1.0"
 title = "Training runs"
 # daemon.version tells a preview (answered from fixtures) from a real pane.

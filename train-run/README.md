@@ -1,6 +1,6 @@
 # Training run
 
-One training run: the run chosen in `train-runs`, else the newest running
+One training run: the run chosen in `train-list`, else the newest running
 one. It needs `train-probe` installed beside it.
 
 ```sh
